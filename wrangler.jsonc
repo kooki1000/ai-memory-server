@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "ai-memory-server",
   "main": "src/index.ts",
-  "compatibility_date": "2026-08-01",
+  "compatibility_date": "2026-12-01",
   // Stops the server from reaching private addresses when it fetches an app's
   // OAuth client metadata (SSRF protection).
   "compatibility_flags": ["global_fetch_strictly_public"],

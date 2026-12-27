@@ -1,0 +1,62 @@
+import { applyD1Migrations, reset } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import { deleteMemory, saveMemory, searchMemories, toFtsQuery } from "../src/memory";
+
+// All data here is made up.
+beforeEach(async () => {
+  await reset();
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+});
+
+const contents = async (options: Parameters<typeof searchMemories>[1]) =>
+  (await searchMemories(env.DB, options)).map((memory) => memory.content);
+
+describe("memory store", () => {
+  it("saves with defaults and finds by keyword, including word endings", async () => {
+    const saved = await saveMemory(env.DB, { content: "Sam is planning the launch party" });
+    expect(saved).toMatchObject({ type: "note", about: null, source: null });
+    expect(await contents({ query: "plans" })).toEqual(["Sam is planning the launch party"]);
+    expect(await contents({ query: "giraffe" })).toEqual([]);
+  });
+
+  it("ranks memories that match more words first", async () => {
+    await saveMemory(env.DB, { content: "The garden project needs soil" });
+    await saveMemory(env.DB, { content: "The garden project database is SQLite" });
+    expect((await contents({ query: "what database does the garden project use?" }))[0]).toBe(
+      "The garden project database is SQLite",
+    );
+  });
+
+  it("filters by type and about, ignoring case", async () => {
+    await saveMemory(env.DB, { content: "Likes hiking", type: "person", about: "Sam" });
+    await saveMemory(env.DB, { content: "Ship on Friday", type: "decision", about: "Garden" });
+    expect(await contents({ about: "sam" })).toEqual(["Likes hiking"]);
+    expect(await contents({ type: "decision" })).toEqual(["Ship on Friday"]);
+    expect(await contents({ type: "decision", about: "Sam" })).toEqual([]);
+    expect(await contents({ query: "garden" })).toEqual(["Ship on Friday"]);
+  });
+
+  it("lists newest first without a query and respects the limit", async () => {
+    await saveMemory(env.DB, { content: "first" });
+    await saveMemory(env.DB, { content: "second" });
+    expect(await contents({ limit: 1 })).toEqual(["second"]);
+  });
+
+  it("treats search syntax as plain words", async () => {
+    await saveMemory(env.DB, { content: "Café notes" });
+    for (const query of ['"cafe', "cafe) OR (", "content:cafe", "NOT cafe", "cafe*; DROP TABLE memories"]) {
+      expect(await contents({ query })).toEqual(["Café notes"]);
+    }
+    expect(await contents({ query: "?!" })).toEqual([]);
+    expect(toFtsQuery("?!")).toBeNull();
+  });
+
+  it("deletes a memory from the table and the index", async () => {
+    const saved = await saveMemory(env.DB, { content: "temporary secret" });
+    expect(await deleteMemory(env.DB, saved.id)).toBe(true);
+    expect(await deleteMemory(env.DB, saved.id)).toBe(false);
+    expect(await contents({ query: "secret" })).toEqual([]);
+    expect(await contents({})).toEqual([]);
+  });
+});
