@@ -7,7 +7,7 @@
   // OAuth client metadata (SSRF protection).
   "compatibility_flags": ["global_fetch_strictly_public"],
   "observability": { "enabled": true },
-  // No IDs here: Cloudflare creates the database and the namespace on first deploy.
+  // No IDs here, so nothing is tied to one Cloudflare account.
   "d1_databases": [{ "binding": "DB", "database_name": "ai-memory", "migrations_dir": "migrations" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }]
 }

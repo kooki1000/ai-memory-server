@@ -9,18 +9,9 @@
   },
   "scripts": {
     "dev": "npm run db:migrate:local && wrangler dev",
-    "deploy": "wrangler deploy && npm run db:migrate",
-    "db:migrate": "wrangler d1 migrations apply DB --remote",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "typecheck": "wrangler types && tsc --noEmit",
     "test": "vitest run"
-  },
-  "cloudflare": {
-    "bindings": {
-      "OWNER_PASSWORD": {
-        "description": "The password you type when you connect an AI app. Use at least 16 characters from a password manager."
-      }
-    }
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.5.0",
