@@ -1,7 +1,7 @@
 import { applyD1Migrations, createExecutionContext, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { clientAddress } from "../src/limits";
 import { TEST_PASSWORD } from "./password";
@@ -21,12 +21,16 @@ function call(path: string, init: RequestInit = {}, overrides: Partial<Env> = {}
   return Promise.resolve(worker.fetch(request as never, { ...env, ...overrides }, createExecutionContext()));
 }
 
-async function register(name = "Test App"): Promise<string> {
-  const response = await call("/oauth/register", {
+function registration(ip?: string, name = "Test App"): Promise<Response> {
+  return call("/oauth/register", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...(ip ? { "CF-Connecting-IP": ip } : {}) },
     body: JSON.stringify({ client_name: name, redirect_uris: [CALLBACK], token_endpoint_auth_method: "none" }),
   });
+}
+
+async function register(name = "Test App"): Promise<string> {
+  const response = await registration(undefined, name);
   expect(response.status).toBe(201);
   return ((await response.json()) as { client_id: string }).client_id;
 }
@@ -67,10 +71,16 @@ async function openSignIn(clientId: string) {
 
 type SignIn = Awaited<ReturnType<typeof openSignIn>>;
 
-function submit(signIn: SignIn, password: string, extra: Record<string, string> = {}, ip = "203.0.113.1") {
+function submit(
+  signIn: SignIn,
+  password: string,
+  extra: Record<string, string> = {},
+  ip = "203.0.113.1",
+  headers: Record<string, string> = {},
+) {
   return call(signIn.path, {
     method: "POST",
-    headers: { Cookie: signIn.cookie, "CF-Connecting-IP": ip },
+    headers: { Cookie: signIn.cookie, "CF-Connecting-IP": ip, ...headers },
     body: new URLSearchParams({ handle: signIn.handle, password, decision: "allow", ...extra }),
   });
 }
@@ -187,10 +197,54 @@ describe("signing in", () => {
     expect((await submit(signIn, TEST_PASSWORD, {}, "203.0.113.9")).status).toBe(429);
   });
 
-  it("limits how often apps can register", async () => {
-    for (let i = 0; i < 10; i++) await register();
-    const response = await call("/oauth/register", { method: "POST", body: "{}" });
-    expect(response.status).toBe(429);
+  it("ignores sign-in forms posted by other websites, without counting them", async () => {
+    const signIn = await openSignIn(await register());
+    for (const Origin of ["https://evil.example", "null"]) {
+      for (let i = 0; i < 5; i++) {
+        expect((await submit(signIn, "wrong", {}, "203.0.113.1", { Origin })).status).toBe(403);
+      }
+    }
+    expect((await submit(signIn, TEST_PASSWORD, {}, "203.0.113.1", { Origin: ORIGIN })).status).toBe(302);
+  });
+
+  it("limits what one address can make the server store", async () => {
+    for (let i = 0; i < 40; i++) await register();
+    expect((await registration("203.0.113.1")).status).toBe(201);
+    expect((await registration()).status).toBe(429);
+  });
+
+  it("caps what everyone together can make the server store, without stopping refreshes", async () => {
+    const { clientId, refresh_token } = await signInAs();
+    for (let i = 0; i < 200; i++) await registration(`198.51.100.${i}`);
+    expect((await registration("203.0.113.50")).status).toBe(429);
+    expect((await call("/authorize", { headers: { "CF-Connecting-IP": "203.0.113.51" } })).status).toBe(429);
+    const response = await token({ grant_type: "refresh_token", refresh_token, client_id: clientId });
+    expect(response.status).toBe(200);
+  });
+
+  it("limits signed token requests", async () => {
+    let status = 0;
+    for (let i = 0; i < 101; i++) status = (await token({ client_assertion: "x", client_id: "nobody" })).status;
+    expect(status).toBe(429);
+  });
+
+  it("signs in an app that identifies itself with a metadata document, keeping no copy", async () => {
+    const clientId = "https://client.example/metadata.json";
+    vi.stubGlobal("fetch", async () =>
+      Response.json(
+        { client_id: clientId, client_name: "Document App", redirect_uris: [CALLBACK] },
+        { headers: { "Cache-Control": "no-store" } },
+      ),
+    );
+    try {
+      const signIn = await openSignIn(clientId);
+      expect(signIn.html).toContain("client.example");
+      expect((await submit(signIn, TEST_PASSWORD)).status).toBe(302);
+      const { keys } = await env.OAUTH_KV.list();
+      expect(keys.map((key) => key.name.split(":")[0]).sort()).toEqual(["grant"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("stays closed until a long enough password is set", async () => {

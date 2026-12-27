@@ -4,7 +4,7 @@ import {
   type ConsentDescription,
   type OAuthHelpers,
 } from "@cloudflare/workers-oauth-provider";
-import { clearAttempts, clientAddress, takeAttempt } from "./limits";
+import { allowStorageWrite, clearAttempts, clientAddress, takeAttempt } from "./limits";
 import { MIN_PASSWORD_LENGTH, isOwnerPassword, ownerPassword, passwordVersion } from "./password";
 
 /** What a signed-in app's tokens carry. */
@@ -77,9 +77,8 @@ const redirect = (location: string, headers = new Headers()) => {
 const tooMany = () => page("Too many attempts", "<p>Wait a while, then try again.</p>", 429);
 
 async function showConsent(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
-  // Each view stores a little state, so anonymous callers get a limited number.
-  const key = `consent:${clientAddress(request)}`;
-  if (!(await takeAttempt(env.DB, { key, max: 30, windowSeconds: FIFTEEN_MINUTES }))) return tooMany();
+  // Each view stores a little state.
+  if (!(await allowStorageWrite(env.DB, request, "sign-in"))) return tooMany();
 
   const authRequest = await oauth.parseAuthRequest(request);
   const details = await oauth.describeConsent(authRequest);
@@ -88,6 +87,13 @@ async function showConsent(request: Request, env: Env, oauth: OAuthHelpers): Pro
 }
 
 async function submitConsent(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
+  // Another website could otherwise post wrong passwords from your browser and
+  // lock you out. Refuse it before anything is counted.
+  const origin = request.headers.get("Origin");
+  if (origin && origin !== new URL(request.url).origin) {
+    return page("Sign-in failed", "<p>Start again from your app.</p>", 403);
+  }
+
   // A body that isn't a form reads as empty, which ends in a refusal.
   const form = await request.formData().catch(() => new FormData());
   const handle = String(form.get("handle") ?? "");

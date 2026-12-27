@@ -8,7 +8,7 @@ Your apps get three tools:
 | --- | --- |
 | `save_memory` | Saves a note, person, project, chat summary or decision |
 | `search_memories` | Finds memories by keyword, type or name |
-| `delete_memory` | Deletes one for good |
+| `delete_memory` | Deletes one |
 
 It uses nothing specific to one AI app. Any app that supports remote MCP servers with OAuth should work, though so far it has only been tested with the official MCP client.
 
@@ -56,7 +56,9 @@ The tests go through the whole flow an app does, from registering and signing in
 ## Security
 
 - The password must be at least 16 characters. Until one is set, nobody can sign in.
-- Five wrong tries from one address locks it out for 15 minutes, and there is an overall cap of 100 an hour.
+- Five wrong tries from one address lock it out for 15 minutes, and there is an overall cap of 100 an hour. Someone with many addresses could keep you locked out. Emptying the `attempts` table lifts any lockout.
+- Without the password, people can still open the sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working.
+- A deleted memory is gone from search and from the server, but Cloudflare can restore the database to any point in the last 7 days on the free plan ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)).
 - Changing the password signs every app out.
 - An app stays signed in while you use it and drops off after 30 idle days.
 - The sign-in page shows where access will be sent. Check it before you allow anything.

@@ -1,7 +1,7 @@
 import { OAuthError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { originValidationResponse } from "@modelcontextprotocol/server";
 import { type AppProps, authorize, page } from "./authorize";
-import { clientAddress, takeAttempt } from "./limits";
+import { allowStorageWrite } from "./limits";
 import { handleMcp } from "./mcp";
 import { passwordVersion } from "./password";
 
@@ -38,6 +38,18 @@ async function site(request: Request, env: Env): Promise<Response> {
   return new Response("Not found", { status: 404 });
 }
 
+/** Whether an anonymous request that would store something is still allowed to. */
+async function withinAllowance(request: Request, env: Env): Promise<boolean> {
+  const { pathname } = new URL(request.url);
+  if (request.method !== "POST") return true;
+  if (pathname === "/oauth/register") return allowStorageWrite(env.DB, request, "sign-in");
+  if (pathname === "/oauth/token") {
+    const form = await request.clone().formData().catch(() => null);
+    if (form?.has("client_assertion")) return allowStorageWrite(env.DB, request, "signed-token");
+  }
+  return true;
+}
+
 /**
  * Built per request so that nobody has to configure the server's address: it is
  * whatever address the request came in on.
@@ -52,6 +64,9 @@ function createProvider(origin: string, env: Env): OAuthProvider<Env> {
     // Apps identify themselves with a metadata document (CIMD), or register
     // themselves (DCR, older but still widely used).
     clientIdMetadataDocumentEnabled: true,
+    // Keeping a backup copy of those documents would let anyone cause a KV write
+    // with each request, so don't.
+    clientIdMetadataDocumentFallback: false,
     clientRegistrationEndpoint: "/oauth/register",
     resourceMetadata: {
       resource: `${origin}/mcp`,
@@ -72,14 +87,9 @@ function createProvider(origin: string, env: Env): OAuthProvider<Env> {
 
 export default {
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    // Anyone may register an app, and each one is stored, so limit how often.
-    if (url.pathname === "/oauth/register" && request.method === "POST") {
-      const key = `register:${clientAddress(request)}`;
-      if (!(await takeAttempt(env.DB, { key, max: 10, windowSeconds: 60 * 60 }))) {
-        return Response.json({ error: "temporarily_unavailable" }, { status: 429 });
-      }
+    if (!(await withinAllowance(request, env))) {
+      return Response.json({ error: "temporarily_unavailable" }, { status: 429 });
     }
-    return createProvider(url.origin, env).fetch(request, env, ctx);
+    return createProvider(new URL(request.url).origin, env).fetch(request, env, ctx);
   },
 } satisfies ExportedHandler<Env>;

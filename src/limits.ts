@@ -29,6 +29,30 @@ export async function clearAttempts(db: D1Database, key: string): Promise<void> 
   await db.prepare("DELETE FROM attempts WHERE key = ? OR window_start < ?").bind(key, dayAgo).run();
 }
 
+// Cloudflare's free plan allows 1,000 KV writes a day, and once they are gone
+// connected apps can't refresh their tokens. These cap the writes that someone
+// without the password can cause.
+const STORAGE_ALLOWANCES = {
+  // Opening the sign-in page, or registering an app.
+  "sign-in": { perAddress: 40, overall: 200 },
+  // Token requests signed with an app's own key, each remembered to stop replays.
+  "signed-token": { perAddress: 100, overall: 200 },
+};
+
+export async function allowStorageWrite(
+  db: D1Database,
+  request: Request,
+  purpose: keyof typeof STORAGE_ALLOWANCES,
+): Promise<boolean> {
+  const { perAddress, overall } = STORAGE_ALLOWANCES[purpose];
+  const windowSeconds = 24 * 60 * 60;
+  // Per address first, so one blocked caller can't use up everyone's allowance.
+  return (
+    (await takeAttempt(db, { key: `${purpose}:${clientAddress(request)}`, max: perAddress, windowSeconds })) &&
+    (await takeAttempt(db, { key: `${purpose}:all`, max: overall, windowSeconds }))
+  );
+}
+
 /** The caller's address. IPv6 is grouped by /64, which one person usually owns all of. */
 export function clientAddress(request: Request): string {
   const ip = request.headers.get("CF-Connecting-IP") ?? "local";
