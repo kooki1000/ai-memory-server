@@ -1,0 +1,3 @@
+# The password you type when you connect an AI app. At least 16 characters.
+# Left empty on purpose: the server refuses every login until you set a real one.
+OWNER_PASSWORD=""

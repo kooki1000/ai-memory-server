@@ -1,0 +1,36 @@
+{
+  "name": "ai-memory-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "A remote MCP server that keeps one memory across your AI apps, on Cloudflare's free plan.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "dev": "npm run db:migrate:local && wrangler dev",
+    "deploy": "wrangler deploy && npm run db:migrate",
+    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "typecheck": "wrangler types && tsc --noEmit",
+    "test": "vitest run"
+  },
+  "cloudflare": {
+    "bindings": {
+      "OWNER_PASSWORD": {
+        "description": "The password you type when you connect an AI app. Use at least 16 characters from a password manager."
+      }
+    }
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "^1.5.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-pool-workers": "^0.23.0",
+    "typescript": "^7.1.2",
+    "vitest": "~4.1.12",
+    "wrangler": "^4.177.0"
+  }
+}
