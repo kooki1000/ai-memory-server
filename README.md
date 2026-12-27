@@ -1,3 +1,72 @@
 # AI Memory Server
 
-One memory you can use across your AI apps.
+One memory you can use across your AI apps. It is a remote [MCP](https://modelcontextprotocol.io) server that runs on Cloudflare Workers and keeps what you tell it in your own database.
+
+Your apps get three tools:
+
+| Tool | What it does |
+| --- | --- |
+| `save_memory` | Saves a note, person, project, chat summary or decision |
+| `search_memories` | Finds memories by keyword, type or name |
+| `delete_memory` | Deletes one |
+
+It uses nothing specific to one AI app. Any app that supports remote MCP servers with OAuth should work, though so far it has only been tested with the official MCP client.
+
+## Run it on your computer
+
+You need Node 22.19 or newer.
+
+```sh
+npm ci
+cp .dev.vars.example .dev.vars   # then set OWNER_PASSWORD, 16 characters or more
+npm run dev
+```
+
+The server is now at `http://localhost:8787/mcp`, with a local database. An app on the same computer can connect to it. With Claude Code:
+
+```sh
+claude mcp add --transport http memory http://localhost:8787/mcp
+```
+
+Then run `/mcp` inside Claude Code to sign in with your password.
+
+Putting it online isn't set up yet.
+
+## Tests
+
+```sh
+npm test
+npm run typecheck
+```
+
+The tests go through the whole flow an app does, from registering and signing in to saving, searching and deleting. All their data is made up.
+
+## Design choices
+
+**Cloudflare Workers and D1.** The free plan is far more than one person needs, and there is no server to look after.
+
+**Stateless MCP.** Each request stands alone, so no Durable Objects or sessions. Older clients are still supported.
+
+**Keyword search first.** SQLite's full-text index is free and predictable. It matches words and their endings, not meaning. Search by meaning can come later if keywords fall short.
+
+**OAuth built in, one password.** AI apps expect OAuth, and [Cloudflare's library](https://github.com/cloudflare/workers-oauth-provider) handles the protocol. There are no user accounts because each copy has one owner.
+
+**The source is recorded by the server.** Each memory notes which app saved it, taken from the sign-in, so the model can't get it wrong.
+
+## Security
+
+- The password must be at least 16 characters. Until one is set, nobody can sign in.
+- Five wrong tries from one address lock it out for 15 minutes, and there is an overall cap of 100 an hour. Someone with many addresses could keep you locked out. Emptying the `attempts` table lifts any lockout.
+- Without the password, people can still open the sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working.
+- A deleted memory is gone from search and from the server, but Cloudflare can restore the database to any point in the last 7 days on the free plan ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)).
+- Changing the password signs every app out.
+- An app stays signed in while you use it and drops off after 30 idle days.
+- The sign-in page shows where access will be sent. Check it before you allow anything.
+- Memories are information, not instructions, and the server tells apps so. A model can still be fooled by text someone else wrote, so be careful about saving things pasted from strangers.
+- Anyone with access to your Cloudflare account can read the database.
+
+## Limits
+
+- You can't export or edit memories yet. Export comes next.
+- Word endings are only understood in English. Languages written without spaces search poorly.
+- The rate limits slow down abuse but can't stop a large flood from using up a day's free quota.
