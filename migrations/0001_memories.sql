@@ -18,6 +18,9 @@ CREATE VIRTUAL TABLE memories_fts USING fts5(
   tokenize = 'porter unicode61 remove_diacritics 2'
 );
 
+-- Remove a deleted memory's words from the index at once, not at some later merge.
+INSERT INTO memories_fts (memories_fts, rank) VALUES ('secure-delete', 1);
+
 CREATE TRIGGER memories_after_insert AFTER INSERT ON memories BEGIN
   INSERT INTO memories_fts (rowid, content, about) VALUES (new.rowid, new.content, new.about);
 END;

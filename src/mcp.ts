@@ -20,7 +20,7 @@ function createServer(db: D1Database, app: string): McpServer {
     {
       title: "Save a memory",
       description:
-        "Remember something for later, in any of the user's AI apps. Write one fact, decision or summary per memory, clear enough to make sense on its own.",
+        "Remember something for later, in any of the user's AI apps. Write one fact, decision or summary per memory, clear enough to make sense on its own. For a decision, include why it was made.",
       inputSchema: z.object({
         content: z.string().trim().min(1).max(8000).describe("What to remember. Summarise; don't paste transcripts."),
         type: z.enum(MEMORY_TYPES).optional().describe("Kind of memory. Defaults to note."),
