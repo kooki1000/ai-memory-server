@@ -1,0 +1,267 @@
+import { applyD1Migrations, createExecutionContext, reset } from "cloudflare:test";
+import { env } from "cloudflare:workers";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { beforeEach, describe, expect, it } from "vitest";
+import worker from "../src/index";
+import { clientAddress } from "../src/limits";
+import { TEST_PASSWORD } from "./password";
+
+// Walks the same path an AI app does, from the first refused request to tool calls.
+// All data here is made up.
+const ORIGIN = "https://memory.example";
+const CALLBACK = "https://app.example/callback";
+
+beforeEach(async () => {
+  await reset();
+  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+});
+
+function call(path: string, init: RequestInit = {}, overrides: Partial<Env> = {}): Promise<Response> {
+  const request = new Request(new URL(path, ORIGIN), { redirect: "manual", ...init });
+  return Promise.resolve(worker.fetch(request as never, { ...env, ...overrides }, createExecutionContext()));
+}
+
+async function register(name = "Test App"): Promise<string> {
+  const response = await call("/oauth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ client_name: name, redirect_uris: [CALLBACK], token_endpoint_auth_method: "none" }),
+  });
+  expect(response.status).toBe(201);
+  return ((await response.json()) as { client_id: string }).client_id;
+}
+
+async function pkce() {
+  const verifier = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const challenge = btoa(String.fromCharCode(...new Uint8Array(hash)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+  return { verifier, challenge };
+}
+
+/** Opens the sign-in page and returns what a browser would hold on to. */
+async function openSignIn(clientId: string) {
+  const { verifier, challenge } = await pkce();
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: CALLBACK,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    state: "xyz",
+    resource: `${ORIGIN}/mcp`,
+  });
+  const path = `/authorize?${query}`;
+  const response = await call(path);
+  expect(response.status).toBe(200);
+  const html = await response.text();
+  const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1] ?? "";
+  const cookie = response.headers
+    .getSetCookie()
+    .map((value) => value.split(";")[0])
+    .join("; ");
+  return { path, html, handle, cookie, verifier, response };
+}
+
+type SignIn = Awaited<ReturnType<typeof openSignIn>>;
+
+function submit(signIn: SignIn, password: string, extra: Record<string, string> = {}, ip = "203.0.113.1") {
+  return call(signIn.path, {
+    method: "POST",
+    headers: { Cookie: signIn.cookie, "CF-Connecting-IP": ip },
+    body: new URLSearchParams({ handle: signIn.handle, password, decision: "allow", ...extra }),
+  });
+}
+
+function token(body: Record<string, string>, overrides: Partial<Env> = {}) {
+  return call("/oauth/token", { method: "POST", body: new URLSearchParams(body) }, overrides);
+}
+
+async function signInAs(name = "Test App") {
+  const clientId = await register(name);
+  const signIn = await openSignIn(clientId);
+  const approved = await submit(signIn, TEST_PASSWORD);
+  expect(approved.status).toBe(302);
+  const code = new URL(approved.headers.get("Location")!).searchParams.get("code")!;
+  const response = await token({
+    grant_type: "authorization_code",
+    code,
+    client_id: clientId,
+    redirect_uri: CALLBACK,
+    code_verifier: signIn.verifier,
+  });
+  expect(response.status).toBe(200);
+  const tokens = (await response.json()) as { access_token: string; refresh_token: string };
+  return { clientId, ...tokens };
+}
+
+async function connect(accessToken: string, mode: "legacy" | "auto") {
+  const client = new Client({ name: "test", version: "1.0.0" }, { versionNegotiation: { mode } });
+  await client.connect(
+    new StreamableHTTPClientTransport(new URL("/mcp", ORIGIN), {
+      requestInit: { headers: { Authorization: `Bearer ${accessToken}` } },
+      fetch: (url, init) => call(String(url), init as RequestInit),
+    }),
+  );
+  return client;
+}
+
+function mcpRequest(accessToken: string | null, headers: Record<string, string> = {}, overrides: Partial<Env> = {}) {
+  return call(
+    "/mcp",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...headers,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+    },
+    overrides,
+  );
+}
+
+const textOf = (result: unknown) => JSON.parse((result as { content: { text: string }[] }).content[0]!.text);
+
+describe("signing in", () => {
+  it("refuses requests without a token and says where to sign in", async () => {
+    const response = await mcpRequest(null);
+    expect(response.status).toBe(401);
+    expect(response.headers.get("WWW-Authenticate")).toContain(
+      `resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`,
+    );
+    expect((await mcpRequest("made-up")).status).toBe(401);
+
+    const metadata = await (await call("/.well-known/oauth-authorization-server")).json();
+    expect(metadata).toMatchObject({
+      issuer: ORIGIN,
+      registration_endpoint: `${ORIGIN}/oauth/register`,
+      client_id_metadata_document_supported: true,
+      code_challenge_methods_supported: ["S256"],
+    });
+  });
+
+  it("escapes the app's name and can't be framed", async () => {
+    const signIn = await openSignIn(await register('<script>alert("x")</script>'));
+    expect(signIn.html).not.toContain("<script>");
+    expect(signIn.html).toContain("app.example");
+    expect(signIn.response.headers.get("Content-Security-Policy")).toContain("frame-ancestors 'none'");
+  });
+
+  it("rejects a wrong password, then accepts the right one", async () => {
+    const signIn = await openSignIn(await register());
+    const wrong = await submit(signIn, "not-the-password-at-all");
+    expect(wrong.status).toBe(401);
+    expect(wrong.headers.get("Location")).toBeNull();
+    const right = await submit(signIn, TEST_PASSWORD);
+    expect(new URL(right.headers.get("Location")!).searchParams.get("state")).toBe("xyz");
+  });
+
+  it("sends the app away when the owner says no", async () => {
+    const signIn = await openSignIn(await register());
+    const denied = await submit(signIn, "", { decision: "deny" });
+    expect(new URL(denied.headers.get("Location")!).searchParams.get("error")).toBe("access_denied");
+  });
+
+  it("won't accept the form from a browser that didn't open the page", async () => {
+    const signIn = await openSignIn(await register());
+    const forged = await submit({ ...signIn, cookie: "" }, TEST_PASSWORD);
+    expect(forged.status).toBe(400);
+    expect(forged.headers.get("Location")).toBeNull();
+  });
+
+  it("locks an address out after five tries, without affecting others", async () => {
+    const signIn = await openSignIn(await register());
+    for (let i = 0; i < 5; i++) expect((await submit(signIn, "wrong")).status).toBe(401);
+    expect((await submit(signIn, TEST_PASSWORD)).status).toBe(429);
+    expect((await submit(signIn, TEST_PASSWORD, {}, "203.0.113.2")).status).toBe(302);
+  });
+
+  it("stops everyone after a hundred tries in an hour", async () => {
+    const signIn = await openSignIn(await register());
+    for (let i = 0; i < 100; i++) await submit(signIn, "wrong", {}, `198.51.100.${i}`);
+    expect((await submit(signIn, TEST_PASSWORD, {}, "203.0.113.9")).status).toBe(429);
+  });
+
+  it("limits how often apps can register", async () => {
+    for (let i = 0; i < 10; i++) await register();
+    const response = await call("/oauth/register", { method: "POST", body: "{}" });
+    expect(response.status).toBe(429);
+  });
+
+  it("stays closed until a long enough password is set", async () => {
+    for (const OWNER_PASSWORD of [undefined, "", "too-short"]) {
+      expect((await call("/authorize", {}, { OWNER_PASSWORD })).status).toBe(503);
+    }
+  });
+
+  it("groups IPv6 addresses by network", () => {
+    const address = (ip: string) =>
+      clientAddress(new Request(ORIGIN, { headers: { "CF-Connecting-IP": ip } }));
+    expect(address("2001:db8:1:2:aaaa::1")).toBe(address("2001:0db8:0001:0002:ffff:ffff:ffff:ffff"));
+    expect(address("2001:db8:1:3::1")).not.toBe(address("2001:db8:1:2::1"));
+    expect(address("203.0.113.1")).toBe("203.0.113.1");
+  });
+});
+
+describe("a signed-in app", () => {
+  it.each(["legacy", "auto"] as const)("saves, searches and deletes (%s protocol)", async (mode) => {
+    const { access_token } = await signInAs("Notebook App");
+    const client = await connect(access_token, mode);
+    expect(client.getProtocolEra()).toBe(mode === "auto" ? "modern" : "legacy");
+
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual(["delete_memory", "save_memory", "search_memories"]);
+
+    const saved = textOf(
+      await client.callTool({ name: "save_memory", arguments: { content: "The demo garden has six beds" } }),
+    );
+    expect(saved.source).toBe("Notebook App");
+
+    const found = textOf(await client.callTool({ name: "search_memories", arguments: { query: "garden" } }));
+    expect(found.memories).toEqual([saved]);
+
+    await client.callTool({ name: "delete_memory", arguments: { id: saved.id } });
+    const after = textOf(await client.callTool({ name: "search_memories", arguments: {} }));
+    expect(after.memories).toEqual([]);
+
+    const missing = await client.callTool({ name: "delete_memory", arguments: { id: saved.id } });
+    expect(missing.isError).toBe(true);
+    await client.close();
+  });
+
+  it("is refused oversized input", async () => {
+    const { access_token } = await signInAs();
+    const client = await connect(access_token, "auto");
+    const result = await client.callTool({ name: "save_memory", arguments: { content: "x".repeat(8001) } });
+    expect(result.isError).toBe(true);
+    await expect(
+      client.callTool({ name: "save_memory", arguments: { content: "x".repeat(70_000) } }),
+    ).rejects.toThrow();
+  });
+
+  it("can't be driven by another website", async () => {
+    const { access_token } = await signInAs();
+    expect((await mcpRequest(access_token, { Origin: "https://evil.example" })).status).toBe(403);
+    expect((await mcpRequest(access_token, { Origin: ORIGIN })).status).toBe(200);
+  });
+
+  it("can refresh its token", async () => {
+    const { clientId, refresh_token } = await signInAs();
+    const response = await token({ grant_type: "refresh_token", refresh_token, client_id: clientId });
+    expect(response.status).toBe(200);
+  });
+
+  it("is signed out when the password changes", async () => {
+    const changed = { OWNER_PASSWORD: "a-completely-new-password" };
+    const { clientId, access_token, refresh_token } = await signInAs();
+    expect((await mcpRequest(access_token, {}, changed)).status).toBe(401);
+    const response = await token({ grant_type: "refresh_token", refresh_token, client_id: clientId }, changed);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "invalid_grant" });
+  });
+});

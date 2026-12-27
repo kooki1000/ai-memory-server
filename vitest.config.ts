@@ -1,7 +1,6 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
-
-export const TEST_PASSWORD = "correct-horse-battery-staple";
+import { TEST_PASSWORD } from "./test/password.ts";
 
 export default defineConfig({
   plugins: [
