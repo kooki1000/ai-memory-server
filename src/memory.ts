@@ -29,8 +29,12 @@ const COLUMNS = "m.id, m.content, m.type, m.about, m.source, m.created_at, m.upd
 
 // Words so common that they would match almost every memory.
 const STOP_WORDS = new Set(
-  "a an and are about at be did do for from have how i in is it me my of on or the to was we what when where who with you".split(" "),
+  "a an and are about at be did do does for from have how i in is it me my of on or the to was we what when where who with you".split(" "),
 );
+
+// The "s" in "what's" or the "t" in "don't" would otherwise become a search word
+// that matches every possessive.
+const CONTRACTION_ENDINGS = /(?:n['’]t|['’](?:s|t|d|m|ll|re|ve))(?![\p{L}\p{N}])/gu;
 
 export async function saveMemory(db: D1Database, input: NewMemory): Promise<Memory> {
   const now = new Date().toISOString();
@@ -58,7 +62,7 @@ export async function saveMemory(db: D1Database, input: NewMemory): Promise<Memo
  * ranking puts the memories that match more of them first.
  */
 export function toFtsQuery(text: string): string | null {
-  const words = text.toLowerCase().match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
+  const words = text.toLowerCase().replace(CONTRACTION_ENDINGS, " ").match(/[\p{L}\p{N}\p{M}]+/gu) ?? [];
   const meaningful = words.filter((word) => !STOP_WORDS.has(word));
   const chosen = (meaningful.length > 0 ? meaningful : words).slice(0, 20);
   if (chosen.length === 0) return null;

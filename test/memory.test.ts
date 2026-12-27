@@ -52,6 +52,15 @@ describe("memory store", () => {
     expect(toFtsQuery("?!")).toBeNull();
   });
 
+  it("ignores the endings of contractions", async () => {
+    await saveMemory(env.DB, { content: "Sam's dog is called Biscuit" });
+    await saveMemory(env.DB, { content: "The weather station is on the roof" });
+    for (const query of ["what's the weather", "what’s the weather", "isn't the weather"]) {
+      expect(await contents({ query })).toEqual(["The weather station is on the roof"]);
+    }
+    expect(await contents({ query: "Sam's" })).toEqual(["Sam's dog is called Biscuit"]);
+  });
+
   it("deletes a memory from the table and the index", async () => {
     const saved = await saveMemory(env.DB, { content: "temporary secret" });
     expect(await deleteMemory(env.DB, saved.id)).toBe(true);
