@@ -24,7 +24,7 @@ cp .dev.vars.example .dev.vars   # then set OWNER_PASSWORD, 16 characters or mor
 npm run dev
 ```
 
-The server is now at `http://localhost:8787/mcp`. Programs on the same computer can connect to it. With Claude Code:
+The server is now at `http://localhost:8787/mcp`. Programs on your computer that connect directly, such as Claude Code, can use it:
 
 ```sh
 claude mcp add --transport http memory http://localhost:8787/mcp
