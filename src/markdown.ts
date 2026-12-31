@@ -1,12 +1,13 @@
 import type { Memory, MemoryType } from "./memory";
 
-const SECTIONS: [MemoryType, string][] = [
-  ["project", "Projects"],
-  ["decision", "Decisions"],
-  ["person", "People"],
-  ["note", "Notes"],
-  ["chat", "Chats"],
-];
+// A Record, so that adding a kind of memory fails the type check until it is here.
+const HEADINGS: Record<MemoryType, string> = {
+  project: "Projects",
+  decision: "Decisions",
+  person: "People",
+  note: "Notes",
+  chat: "Chats",
+};
 
 /** Names come from apps, so keep them from starting a new line of Markdown. */
 const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
@@ -22,7 +23,7 @@ function entry(memory: Memory): string {
 
 /** Every memory as one readable Markdown document, grouped by kind. */
 export function toMarkdown(memories: Memory[]): string {
-  const sections = SECTIONS.flatMap(([type, heading]) => {
+  const sections = Object.entries(HEADINGS).flatMap(([type, heading]) => {
     const entries = memories.filter((memory) => memory.type === type).map(entry);
     return entries.length > 0 ? [`## ${heading}`, ...entries] : [];
   });
