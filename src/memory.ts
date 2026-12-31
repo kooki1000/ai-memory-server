@@ -48,6 +48,8 @@ export interface SearchOptions {
   about?: string;
   /** Deleted memories that can still be restored, instead of current ones. */
   deleted?: boolean;
+  /** Kinds to leave out. */
+  except?: MemoryType[];
   /** Only memories due for a check, oldest first. */
   stale?: boolean;
   limit?: number;
@@ -124,6 +126,10 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
     where.push("m.type = ?");
     values.push(options.type);
   }
+  if (options.except?.length) {
+    where.push(`m.type NOT IN (${options.except.map(() => "?").join(", ")})`);
+    values.push(...options.except);
+  }
   if (options.about?.trim()) {
     where.push("m.about = ? COLLATE NOCASE");
     values.push(options.about.trim());
@@ -166,13 +172,12 @@ export async function listProjects(db: D1Database): Promise<{ name: string; upda
 
 /** What someone needs to carry on with a project, each list newest first. */
 export async function resumeProject(db: D1Database, name: string) {
-  const [state, decisions, latest] = await Promise.all([
+  const [state, decisions, recent] = await Promise.all([
     searchMemories(db, { about: name, type: "project", limit: 3 }),
     searchMemories(db, { about: name, type: "decision", limit: 10 }),
-    searchMemories(db, { about: name, limit: 20 }),
+    // Older states and decisions are left out, so they don't pass for something else.
+    searchMemories(db, { about: name, except: ["project", "decision"], limit: 5 }),
   ]);
-  // Older states and decisions are left out, so they don't pass for something else.
-  const recent = latest.filter((memory) => memory.type !== "project" && memory.type !== "decision").slice(0, 5);
   return { state, decisions, recent };
 }
 

@@ -107,7 +107,8 @@ describe("memory store", () => {
     expect(recent.map((memory) => memory.content)).toEqual(["Talked about tomatoes"]);
 
     // Decisions past the newest ten don't turn up as other memories.
-    for (let i = 0; i < 10; i++) await saveMemory(env.DB, { content: `choice ${i}`, type: "decision", about });
+    // Nor do they crowd out the older ones that are.
+    for (let i = 0; i < 20; i++) await saveMemory(env.DB, { content: `choice ${i}`, type: "decision", about });
     const later = await resumeProject(env.DB, about);
     expect(later.decisions).toHaveLength(10);
     expect(later.recent.map((memory) => memory.type)).toEqual(["chat"]);
