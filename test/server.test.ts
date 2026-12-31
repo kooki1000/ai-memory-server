@@ -1,4 +1,4 @@
-import { applyD1Migrations, createExecutionContext, reset } from "cloudflare:test";
+import { applyD1Migrations, createExecutionContext, createScheduledController, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
@@ -272,6 +272,8 @@ describe("a signed-in app", () => {
     const { tools } = await client.listTools();
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "delete_memory",
+      "memory_history",
+      "restore_memory",
       "save_memory",
       "search_memories",
       "update_memory",
@@ -331,6 +333,36 @@ describe("a signed-in app", () => {
     ]);
     await first.close();
     await second.close();
+  });
+
+  it("can undo a delete or an edit, until told to erase", async () => {
+    const client = await connect((await signInAs()).access_token, "auto");
+    const run = async (name: string, arguments_: Record<string, unknown>) =>
+      textOf(await client.callTool({ name, arguments: arguments_ }));
+    const { id, updated_at } = await run("save_memory", { content: "Six beds" });
+    await run("update_memory", { id, content: "Eight beds", updated_at });
+
+    expect(await run("delete_memory", { id })).toEqual({ deleted: id, restorable_for_days: 30 });
+    expect((await run("search_memories", { deleted: true })).memories).toMatchObject([{ id }]);
+    expect(await run("restore_memory", { id })).toMatchObject({ content: "Eight beds" });
+
+    const { versions } = await run("memory_history", { id });
+    expect(versions).toMatchObject([{ content: "Six beds" }]);
+    expect(await run("restore_memory", { id, version: versions[0].version })).toMatchObject({ content: "Six beds" });
+
+    expect(await run("delete_memory", { id, forever: true })).toEqual({ deleted: id, forever: true });
+    expect((await run("memory_history", { id })).versions).toEqual([]);
+    expect((await run("restore_memory", { id })).error).toBeDefined();
+    await client.close();
+  });
+
+  it("purges on its daily schedule", async () => {
+    await env.DB.prepare(
+      `INSERT INTO memories (id, content, created_at, updated_at, deleted_at)
+       VALUES ('made-up', 'Six beds', '2000-01-01', '2000-01-01', '2000-01-02T00:00:00.000Z')`,
+    ).run();
+    await worker.scheduled(createScheduledController(), env);
+    expect(await env.DB.prepare("SELECT id FROM memories").first()).toBeNull();
   });
 
   it("is refused oversized input", async () => {

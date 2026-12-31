@@ -9,6 +9,19 @@ export interface Memory {
   source: string | null;
   created_at: string;
   updated_at: string;
+  /** Only on memories listed as deleted. */
+  deleted_at?: string;
+}
+
+/** What a memory said before an edit. */
+export interface Version {
+  version: number;
+  content: string;
+  type: MemoryType;
+  about: string | null;
+  source: string | null;
+  updated_at: string;
+  replaced_at: string;
 }
 
 export interface NewMemory {
@@ -31,8 +44,13 @@ export interface SearchOptions {
   query?: string;
   type?: MemoryType;
   about?: string;
+  /** Deleted memories that can still be restored, instead of current ones. */
+  deleted?: boolean;
   limit?: number;
 }
+
+/** How long deleted memories and replaced text can be brought back. */
+export const KEEP_DAYS = 30;
 
 const COLUMN_NAMES = ["id", "content", "type", "about", "source", "created_at", "updated_at"];
 const COLUMNS = COLUMN_NAMES.map((name) => `m.${name}`).join(", ");
@@ -87,7 +105,7 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
   // A query with no searchable words must not fall back to listing everything.
   if (text && !match) return [];
 
-  const where: string[] = [];
+  const where = [options.deleted ? "m.deleted_at IS NOT NULL" : "m.deleted_at IS NULL"];
   const values: (string | number)[] = [];
   if (match) {
     where.push("memories_fts MATCH ?");
@@ -103,12 +121,13 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
   }
 
   const from = match ? "memories_fts JOIN memories m ON m.rowid = memories_fts.rowid" : "memories m";
-  const order = match ? "bm25(memories_fts), m.updated_at DESC" : "m.updated_at DESC, m.rowid DESC";
-  const filter = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+  const columns = options.deleted ? `${COLUMNS}, m.deleted_at` : COLUMNS;
+  const newest = options.deleted ? "m.deleted_at DESC" : "m.updated_at DESC";
+  const order = match ? "bm25(memories_fts), m.updated_at DESC" : `${newest}, m.rowid DESC`;
   values.push(options.limit ?? 10);
 
   const { results } = await db
-    .prepare(`SELECT ${COLUMNS} FROM ${from} ${filter} ORDER BY ${order} LIMIT ?`)
+    .prepare(`SELECT ${columns} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ?`)
     .bind(...values)
     .all<Memory>();
   return results;
@@ -116,7 +135,7 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
 
 /**
  * Returns the memory as it now reads, or null if nothing was changed: no memory
- * has that id, or it no longer reads as of `readAt`. The old text isn't kept.
+ * has that id, or it no longer reads as of `readAt`.
  */
 export async function updateMemory(
   db: D1Database,
@@ -137,7 +156,7 @@ export async function updateMemory(
   return db
     .prepare(
       `UPDATE memories SET ${changed.map(([column]) => `${column} = ?`).join(", ")}
-       WHERE id = ?${unchangedSince.length > 0 ? " AND updated_at = ?" : ""}
+       WHERE id = ? AND deleted_at IS NULL${unchangedSince.length > 0 ? " AND updated_at = ?" : ""}
        RETURNING ${COLUMN_NAMES.join(", ")}`,
     )
     .bind(...changed.map(([, value]) => value), id, ...unchangedSince)
@@ -145,10 +164,79 @@ export async function updateMemory(
 }
 
 export async function memoryExists(db: D1Database, id: string): Promise<boolean> {
-  return (await db.prepare("SELECT 1 FROM memories WHERE id = ?").bind(id).first()) !== null;
+  const found = await db.prepare("SELECT 1 FROM memories WHERE id = ? AND deleted_at IS NULL").bind(id).first();
+  return found !== null;
 }
 
+/** Hides a memory. It can be restored until it is purged. */
 export async function deleteMemory(db: D1Database, id: string): Promise<boolean> {
-  const deleted = await db.prepare("DELETE FROM memories WHERE id = ? RETURNING id").bind(id).first();
+  const deleted = await db
+    .prepare("UPDATE memories SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL RETURNING id")
+    .bind(new Date().toISOString(), id)
+    .first();
   return deleted !== null;
+}
+
+/** Erases a memory and its earlier versions, whether or not it was deleted first. */
+export async function eraseMemory(db: D1Database, id: string): Promise<boolean> {
+  const erased = await db.prepare("DELETE FROM memories WHERE id = ? RETURNING id").bind(id).first();
+  return erased !== null;
+}
+
+/** Brings back a deleted memory, or null if no deleted memory has that id. */
+export async function undeleteMemory(db: D1Database, id: string): Promise<Memory | null> {
+  return db
+    .prepare(
+      `UPDATE memories SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL
+       RETURNING ${COLUMN_NAMES.join(", ")}`,
+    )
+    .bind(id)
+    .first<Memory>();
+}
+
+/** How many earlier versions come in one go. */
+export const HISTORY_PAGE = 20;
+
+/** Earlier versions, newest first. `before` carries on from an older version number. */
+export async function memoryHistory(
+  db: D1Database,
+  id: string,
+  before = Number.MAX_SAFE_INTEGER,
+): Promise<{ versions: Version[]; more: boolean }> {
+  // One extra row shows whether there are older ones.
+  const { results } = await db
+    .prepare(
+      `SELECT version, content, type, about, source, updated_at, replaced_at FROM memory_history
+       WHERE memory_id = ? AND version < ? ORDER BY version DESC LIMIT ?`,
+    )
+    .bind(id, before, HISTORY_PAGE + 1)
+    .all<Version>();
+  return { versions: results.slice(0, HISTORY_PAGE), more: results.length > HISTORY_PAGE };
+}
+
+/**
+ * Puts an earlier version back, also bringing the memory back if it was deleted.
+ * What it replaces becomes a version too, so this can be undone. Null if the
+ * memory has no such version.
+ */
+export async function restoreVersion(db: D1Database, id: string, version: number): Promise<Memory | null> {
+  return db
+    .prepare(
+      `UPDATE memories SET (content, type, about, source) =
+         (SELECT content, type, about, source FROM memory_history WHERE version = ?1),
+         updated_at = ?2, deleted_at = NULL
+       WHERE id = ?3 AND EXISTS (SELECT 1 FROM memory_history WHERE version = ?1 AND memory_id = ?3)
+       RETURNING ${COLUMN_NAMES.join(", ")}`,
+    )
+    .bind(version, new Date().toISOString(), id)
+    .first<Memory>();
+}
+
+/** Erases what was deleted or replaced more than `KEEP_DAYS` ago. */
+export async function purgeExpired(db: D1Database): Promise<void> {
+  const cutoff = new Date(Date.now() - KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  await db.batch([
+    db.prepare("DELETE FROM memories WHERE deleted_at < ?").bind(cutoff),
+    db.prepare("DELETE FROM memory_history WHERE replaced_at < ?").bind(cutoff),
+  ]);
 }

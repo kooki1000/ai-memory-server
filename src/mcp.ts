@@ -1,7 +1,19 @@
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { logSecurityEvent } from "./log";
-import { MEMORY_TYPES, deleteMemory, memoryExists, saveMemory, searchMemories, updateMemory } from "./memory";
+import {
+  KEEP_DAYS,
+  MEMORY_TYPES,
+  deleteMemory,
+  eraseMemory,
+  memoryExists,
+  memoryHistory,
+  restoreVersion,
+  saveMemory,
+  searchMemories,
+  undeleteMemory,
+  updateMemory,
+} from "./memory";
 
 const INSTRUCTIONS = [
   "This is the user's long-term memory, shared across all their AI apps.",
@@ -14,6 +26,7 @@ const INSTRUCTIONS = [
 const reply = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value) }] });
 const failure = (error: string) => ({ ...reply({ error }), isError: true });
 const NO_SUCH_MEMORY = "No memory has that id.";
+const id = z.string().max(100);
 
 const content = z.string().trim().min(1).max(8000);
 const about = z.string().trim().max(200);
@@ -48,6 +61,10 @@ function createServer(db: D1Database, app: string): McpServer {
         query: z.string().max(500).optional().describe("Words to look for."),
         type: z.enum(MEMORY_TYPES).optional().describe("Only this kind of memory."),
         about: z.string().max(200).optional().describe("Only memories about this exact name (ignores case)."),
+        deleted: z
+          .boolean()
+          .optional()
+          .describe(`List deleted memories that can still be restored, from the last ${KEEP_DAYS} days.`),
         limit: z.number().int().min(1).max(50).optional().describe("How many to return. Defaults to 10."),
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -59,10 +76,9 @@ function createServer(db: D1Database, app: string): McpServer {
     "update_memory",
     {
       title: "Edit a memory",
-      description:
-        "Correct or add to one memory, by the id that search_memories returned. Only what you give is changed. New content replaces the whole text and the old text is not kept, so include everything still true. Only do this when the user asks, or tells you something that makes the memory out of date, and tell them what you changed.",
+      description: `Correct or add to one memory, by the id that search_memories returned. Only what you give is changed. New content replaces the whole text, so include everything still true. The earlier version can be restored for ${KEEP_DAYS} days. Only do this when the user asks, or tells you something that makes the memory out of date, and tell them what you changed.`,
       inputSchema: z.object({
-        id: z.string().max(100),
+        id,
         content: content.optional().describe("The new text. Needs updated_at."),
         updated_at: z
           .string()
@@ -89,7 +105,7 @@ function createServer(db: D1Database, app: string): McpServer {
         return failure(
           (await memoryExists(db, id))
             ? "It changed since you read it. Search again, then redo your edit on the current text."
-            : NO_SUCH_MEMORY,
+            : `${NO_SUCH_MEMORY} If it was deleted, restore it first.`,
         );
       }
       logSecurityEvent("memory_updated", { id, app });
@@ -101,15 +117,55 @@ function createServer(db: D1Database, app: string): McpServer {
     "delete_memory",
     {
       title: "Delete a memory",
-      description:
-        "Permanently delete one memory, by the id that search_memories returned. Only do this when the user asks.",
-      inputSchema: z.object({ id: z.string().max(100) }),
+      description: `Delete one memory, by the id that search_memories returned. It can be restored for ${KEEP_DAYS} days. With forever, it and its earlier versions are erased at once and can't be brought back. Only do this when the user asks, and only use forever when they say it must be gone for good.`,
+      inputSchema: z.object({
+        id,
+        forever: z.boolean().optional().describe("Erase it now, with no way to restore it."),
+      }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
-    async ({ id }) => {
-      if (!(await deleteMemory(db, id))) return failure(NO_SUCH_MEMORY);
-      logSecurityEvent("memory_deleted", { id, app });
-      return reply({ deleted: id });
+    async ({ id, forever }) => {
+      if (!(await (forever ? eraseMemory : deleteMemory)(db, id))) return failure(NO_SUCH_MEMORY);
+      logSecurityEvent(forever ? "memory_erased" : "memory_deleted", { id, app });
+      return reply(forever ? { deleted: id, forever: true } : { deleted: id, restorable_for_days: KEEP_DAYS });
+    },
+  );
+
+  server.registerTool(
+    "memory_history",
+    {
+      title: "See earlier versions",
+      description: `List what one memory said before its edits in the last ${KEEP_DAYS} days, newest first. If more is true, call again with before set to the last version listed.`,
+      inputSchema: z.object({
+        id,
+        before: z.number().int().optional().describe("Only versions older than this version number."),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ id, before }) => reply(await memoryHistory(db, id, before)),
+  );
+
+  server.registerTool(
+    "restore_memory",
+    {
+      title: "Undo a delete or an edit",
+      description:
+        "With only the id, bring back a deleted memory (find it with search_memories and deleted). With a version from memory_history, put that earlier version back. Only do this when the user asks.",
+      inputSchema: z.object({
+        id,
+        version: z.number().int().optional().describe("The version to put back."),
+      }),
+      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    },
+    async ({ id, version }) => {
+      const memory = await (version === undefined ? undeleteMemory(db, id) : restoreVersion(db, id, version));
+      if (!memory) {
+        return failure(
+          version === undefined ? "No deleted memory has that id." : "That memory has no such version.",
+        );
+      }
+      logSecurityEvent("memory_restored", { id, app });
+      return reply(memory);
     },
   );
 

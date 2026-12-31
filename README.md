@@ -2,14 +2,16 @@
 
 One memory you can use across your AI apps. It is a remote [MCP](https://modelcontextprotocol.io) server that runs on Cloudflare Workers and keeps what you tell it in your own database.
 
-Your apps get four tools:
+Your apps get six tools:
 
 | Tool | What it does |
 | --- | --- |
 | `save_memory` | Saves a note, person, project, chat summary or decision |
 | `search_memories` | Finds memories by keyword, type or name |
 | `update_memory` | Corrects or adds to one |
-| `delete_memory` | Deletes one |
+| `delete_memory` | Deletes one, restorable for 30 days unless you say forever |
+| `memory_history` | Shows what one said before its edits |
+| `restore_memory` | Undoes a delete or an edit |
 
 A memory is up to 8,000 characters of text, with an optional type and the name of the person or project it's about. Apps are asked to save chats as short summaries, not transcripts.
 
@@ -48,13 +50,15 @@ npm run deploy                          # creates the database and key store, th
 npx wrangler secret put OWNER_PASSWORD  # 16 characters or more
 ```
 
+On this first deploy, an error about a missing database is printed before it is created. That's expected.
+
 Use a long random password from a password manager. Until it is set, nobody can sign in.
 
 `npm run deploy` prints your address. Add it, ending in `/mcp`, as a custom connector in your AI app, then sign in with your password.
 
 For ChatGPT, use its website: open **Plugins**, add a custom MCP server with that address and **OAuth**, then install the plugin it creates. Whether ChatGPT can save and delete, or only search, [depends on your plan](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 
-To update later, run `git checkout wrangler.jsonc` (deploying writes your database IDs into it), pull the new code and run `npm run deploy` again. Your memories and password stay.
+To update later, run `git checkout wrangler.jsonc` (deploying writes your database IDs into it), pull the new code and run `npm run deploy` again. Your memories and password stay, and any database changes are applied before the new code goes live.
 
 To use your own domain, deploy with `npm run deploy -- --domain memory.example.com`, and keep adding `--domain` on every update. This also turns the `workers.dev` address off. The domain isn't written in the code, so each copy keeps its own.
 
@@ -92,7 +96,7 @@ npm test
 npm run typecheck
 ```
 
-The tests go through the whole flow an app does, from registering and signing in to saving, searching, editing and deleting. All their data is made up.
+The tests go through the whole flow an app does, from registering and signing in to saving, searching, editing, deleting and restoring. All their data is made up.
 
 ## Design choices
 
@@ -106,7 +110,7 @@ The tests go through the whole flow an app does, from registering and signing in
 
 **The source is recorded by the server.** Each memory notes which app wrote its text, taken from the sign-in, so the model can't get it wrong.
 
-**Editing replaces the text.** No history is kept, which keeps the database small and means replaced text is gone from it (though see Cloudflare's restore under Security). Apps are told this, and the tool is marked as destructive so they can ask you first. To replace text, an app has to say which version it read, so it can't overwrite a change made since by another app.
+**Deletes and edits can be undone for 30 days.** AI apps make mistakes, so a deleted memory is only hidden, and the database keeps what an edit replaced. A daily job erases both after 30 days. To replace text, an app has to say which version it read, so it can't overwrite a change made since by another app.
 
 ## Security
 
@@ -116,7 +120,7 @@ The tests go through the whole flow an app does, from registering and signing in
 - The password must be at least 16 characters. Until one is set, nobody can sign in.
 - Five wrong tries from one address lock it out for 15 minutes, and there is an overall cap of 100 an hour. Someone with many addresses could keep you locked out. Emptying the `attempts` table lifts any lockout. On your computer: `npx wrangler d1 execute DB --local --command "DELETE FROM attempts"`.
 - Without the password, people can still open the sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working, except that one which signs its token requests, as ChatGPT can, has a daily cap that strangers can use up too.
-- A deleted memory, or text replaced by an edit, is gone from search and from the server, but Cloudflare can restore the database to any point in the last 7 days on the free plan ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)).
+- **Deleting isn't immediate.** Deleted memories and replaced text stay in your database for 30 days, where signed-in apps can still read them. To remove something sensitive now, ask to delete the memory forever, which also erases its earlier versions. Even then, Cloudflare can restore the database to any point in the last 7 days on the free plan ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)).
 - Changing the password signs every app out.
 - An app stays signed in while you use it and drops off after 30 idle days.
 - The sign-in page shows where access will be sent. Check it before you allow anything.

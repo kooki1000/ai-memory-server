@@ -9,6 +9,7 @@
   },
   "scripts": {
     "dev": "npm run db:migrate:local && wrangler dev",
+    "predeploy": "node scripts/predeploy.mjs",
     "deploy": "wrangler deploy",
     "postdeploy": "wrangler d1 migrations apply DB --remote",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",

@@ -1,7 +1,18 @@
 import { applyD1Migrations, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { deleteMemory, saveMemory, searchMemories, toFtsQuery, updateMemory } from "../src/memory";
+import {
+  deleteMemory,
+  eraseMemory,
+  memoryHistory,
+  purgeExpired,
+  restoreVersion,
+  saveMemory,
+  searchMemories,
+  toFtsQuery,
+  undeleteMemory,
+  updateMemory,
+} from "../src/memory";
 
 // All data here is made up.
 beforeEach(async () => {
@@ -81,11 +92,87 @@ describe("memory store", () => {
     expect(await contents({})).toEqual(["The fence is green"]);
   });
 
-  it("deletes a memory from the table and the index", async () => {
+  it("hides a deleted memory until it is restored", async () => {
     const saved = await saveMemory(env.DB, { content: "temporary secret" });
     expect(await deleteMemory(env.DB, saved.id)).toBe(true);
     expect(await deleteMemory(env.DB, saved.id)).toBe(false);
     expect(await contents({ query: "secret" })).toEqual([]);
     expect(await contents({})).toEqual([]);
+    expect(await updateMemory(env.DB, saved.id, { content: "x" })).toBeNull();
+
+    const [gone] = await searchMemories(env.DB, { query: "secret", deleted: true });
+    expect(gone).toMatchObject({ id: saved.id, deleted_at: expect.any(String) });
+    expect(await undeleteMemory(env.DB, saved.id)).toEqual(saved);
+    expect(await undeleteMemory(env.DB, saved.id)).toBeNull();
+    expect(await contents({ query: "secret" })).toEqual(["temporary secret"]);
+  });
+
+  const rows = async (table: string) =>
+    (await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+
+  it("keeps what an edit replaced, and can put it back", async () => {
+    const saved = await saveMemory(env.DB, { content: "Six beds", about: "Garden", source: "First App" });
+    await updateMemory(env.DB, saved.id, { content: "Eight beds", source: "Second App" });
+    // Nothing changes here, so there is nothing to keep.
+    await updateMemory(env.DB, saved.id, {});
+    await updateMemory(env.DB, saved.id, { content: "Eight beds" });
+
+    const [earlier, ...others] = (await memoryHistory(env.DB, saved.id)).versions;
+    expect(others).toEqual([]);
+    expect(earlier).toMatchObject({ content: "Six beds", about: "Garden", source: "First App" });
+
+    const restored = await restoreVersion(env.DB, saved.id, earlier!.version);
+    expect(restored).toMatchObject({ content: "Six beds", source: "First App" });
+    expect(await contents({ query: "six" })).toEqual(["Six beds"]);
+    expect(await contents({ query: "eight" })).toEqual([]);
+    // The restore can be undone too.
+    expect((await memoryHistory(env.DB, saved.id)).versions.map((v) => v.content)).toEqual(["Eight beds", "Six beds"]);
+
+    const other = await saveMemory(env.DB, { content: "Unrelated" });
+    expect(await restoreVersion(env.DB, other.id, earlier!.version)).toBeNull();
+    expect(await contents({ query: "unrelated" })).toEqual(["Unrelated"]);
+  });
+
+  it("can page back to the first version after many edits", async () => {
+    const saved = await saveMemory(env.DB, { content: "version 0" });
+    for (let i = 1; i <= 25; i++) await updateMemory(env.DB, saved.id, { content: `version ${i}` });
+
+    const newest = await memoryHistory(env.DB, saved.id);
+    expect(newest.versions).toHaveLength(20);
+    expect(newest.more).toBe(true);
+    const oldest = await memoryHistory(env.DB, saved.id, newest.versions.at(-1)!.version);
+    expect(oldest.more).toBe(false);
+    expect(oldest.versions.at(-1)!.content).toBe("version 0");
+    expect(oldest.versions).toHaveLength(5);
+  });
+
+  it("erases a memory and its earlier versions for good", async () => {
+    const saved = await saveMemory(env.DB, { content: "temporary secret" });
+    await updateMemory(env.DB, saved.id, { content: "temporary" });
+    await deleteMemory(env.DB, saved.id);
+    expect(await eraseMemory(env.DB, saved.id)).toBe(true);
+    expect(await eraseMemory(env.DB, saved.id)).toBe(false);
+    expect(await rows("memories")).toBe(0);
+    expect(await rows("memory_history")).toBe(0);
+    expect(await contents({ query: "secret", deleted: true })).toEqual([]);
+  });
+
+  it("purges what was deleted or replaced more than 30 days ago", async () => {
+    const day = 24 * 60 * 60 * 1000;
+    vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00Z") });
+    const old = await saveMemory(env.DB, { content: "old" });
+    const recent = await saveMemory(env.DB, { content: "recent" });
+    const kept = await saveMemory(env.DB, { content: "first text" });
+    await updateMemory(env.DB, kept.id, { content: "second text" });
+    await deleteMemory(env.DB, old.id);
+    vi.advanceTimersByTime(2 * day);
+    await deleteMemory(env.DB, recent.id);
+    vi.advanceTimersByTime(29 * day);
+    await purgeExpired(env.DB);
+    vi.useRealTimers();
+
+    expect(await contents({ deleted: true })).toEqual(["recent"]);
+    expect(await contents({})).toEqual(["second text"]);
+    expect(await rows("memory_history")).toBe(0);
   });
 });
