@@ -31,7 +31,7 @@ async function mcp(request: Request, env: Env, ctx: ExecutionContext): Promise<R
   return handleMcp(request, env.DB, props.app);
 }
 
-/** Everything that doesn't need a token: the sign-in page and a short landing page. */
+/** Everything that doesn't need a token: the sign-in page, and "Not found" for the rest. */
 async function site(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (pathname === "/authorize") {
@@ -41,10 +41,8 @@ async function site(request: Request, env: Env): Promise<Response> {
     }
     return authorize(request, env, (env as Env & { OAUTH_PROVIDER: OAuthHelpers }).OAUTH_PROVIDER);
   }
-  if (pathname === "/") {
-    return page("AI Memory Server", "<p>Add this address, ending in <code>/mcp</code>, to your AI app.</p>");
-  }
-  return new Response("Not found", { status: 404 });
+  // Visitors aren't told what runs here.
+  return page("Not found", "", 404);
 }
 
 /** Whether an anonymous request that would store something is still allowed to. */
