@@ -7,7 +7,7 @@ Your apps get seven tools:
 | Tool | What it does |
 | --- | --- |
 | `save_memory` | Saves a note, person, project, chat summary or decision |
-| `search_memories` | Finds memories by keyword, type or name |
+| `search_memories` | Finds memories by keyword, type or name, or lists old ones to check |
 | `resume_project` | Picks up a project where you left off: its state, next step and decisions |
 | `update_memory` | Corrects or adds to one |
 | `delete_memory` | Deletes one, restorable for 30 days unless you say forever |
@@ -114,6 +114,8 @@ The tests go through the whole flow an app does, from registering and signing in
 **Deletes and edits can be undone for 30 days.** AI apps make mistakes, so a deleted memory is only hidden, and the database keeps what an edit replaced. A daily job erases both after 30 days. To replace text, an app has to say which version it read, so it can't overwrite a change made since by another app.
 
 **A project's state is one memory.** Apps are asked to keep a single `project` memory per project, with where it stands and what comes next, and to update it rather than add more. `resume_project` returns it with the decisions about that name, so "carry on with the garden" works in any app. It depends on the app saving that memory, so ask it to when you stop.
+
+**Old facts are flagged, not removed.** A memory that hasn't been changed or confirmed in 180 days comes back marked `stale`, and apps are asked to check it with you before relying on it. You can also ask an app to go through the old ones. Chat summaries are left alone, since they record what was said at the time.
 
 ## Security
 

@@ -105,6 +105,13 @@ describe("memory store", () => {
     expect(state.map((memory) => memory.content)).toEqual(["Beds built. Next: buy soil"]);
     expect(decisions.map((memory) => memory.content)).toEqual(["Use raised beds, the ground is clay"]);
     expect(recent.map((memory) => memory.content)).toEqual(["Talked about tomatoes"]);
+
+    // Decisions past the newest ten don't turn up as other memories.
+    // Nor do they crowd out the older ones that are.
+    for (let i = 0; i < 20; i++) await saveMemory(env.DB, { content: `choice ${i}`, type: "decision", about });
+    const later = await resumeProject(env.DB, about);
+    expect(later.decisions).toHaveLength(10);
+    expect(later.recent.map((memory) => memory.type)).toEqual(["chat"]);
   });
 
   it("lists projects once each, latest first, and leaves out people", async () => {
@@ -125,6 +132,25 @@ describe("memory store", () => {
     await deleteMemory(env.DB, shed!.id);
     expect((await listProjects(env.DB)).map((project) => project.name)).toEqual(["Garden"]);
     expect((await resumeProject(env.DB, "Shed")).state).toEqual([]);
+  });
+
+  it("flags memories left unchanged for too long, except chat summaries", async () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00Z") });
+    const old = await saveMemory(env.DB, { content: "Sam works at the library" });
+    vi.advanceTimersByTime(1000);
+    await saveMemory(env.DB, { content: "Sam cycles to work" });
+    await saveMemory(env.DB, { content: "Talked with Sam about work", type: "chat" });
+    vi.advanceTimersByTime(181 * 24 * 60 * 60 * 1000);
+    await saveMemory(env.DB, { content: "Sam now works from home" });
+
+    const flagged = async (options: Parameters<typeof searchMemories>[1]) =>
+      (await searchMemories(env.DB, options)).filter((memory) => memory.stale).map((memory) => memory.content);
+    expect((await flagged({ query: "work" })).sort()).toEqual(["Sam cycles to work", "Sam works at the library"]);
+    expect(await contents({ stale: true })).toEqual(["Sam works at the library", "Sam cycles to work"]);
+
+    await updateMemory(env.DB, old.id, {});
+    expect(await contents({ stale: true, query: "library" })).toEqual([]);
+    vi.useRealTimers();
   });
 
   it("hides a deleted memory until it is restored", async () => {
