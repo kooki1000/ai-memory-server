@@ -410,9 +410,10 @@ describe("which apps can be given access", () => {
     return call(`/authorize?${query}`);
   }
 
-  it("allows Claude and programs on your own computer", async () => {
+  it("allows Claude, ChatGPT and programs on your own computer", async () => {
     for (const uri of [
       "https://claude.ai/api/mcp/auth_callback",
+      "https://chatgpt.com/connector_platform_oauth_redirect",
       "http://localhost:3118/callback",
       "http://127.0.0.1:52011/callback",
     ]) {
@@ -425,6 +426,36 @@ describe("which apps can be given access", () => {
       const response = await signInPage(uri);
       expect(response.status).toBe(403);
       expect(await response.text()).not.toContain('type="password"');
+    }
+  });
+
+  it("warns against allowing a sign-in you didn't start", async () => {
+    const page = await signInPage("https://chatgpt.com/connector_platform_oauth_redirect");
+    expect(await page.text()).toContain("Continue only if you just started");
+  });
+
+  it("allows ChatGPT's one address and nothing near it", async () => {
+    for (const uri of [
+      "https://chatgpt.com/connector/oauth/some-other-id",
+      "https://chatgpt.com/connector_platform_oauth_redirect/extra",
+      "https://chatgpt.com/connector_platform_oauth_redirect?next=1",
+      "https://chatgpt.com.attacker.example/connector_platform_oauth_redirect",
+    ]) {
+      expect((await signInPage(uri)).status).toBe(403);
+    }
+  });
+
+  // ChatGPT only uses the address above if every sign-in reply names the server.
+  it("names itself in sign-in replies, approved or denied", async () => {
+    const metadata = (await (await call("/.well-known/oauth-authorization-server")).json()) as {
+      issuer: string;
+      authorization_response_iss_parameter_supported: boolean;
+    };
+    expect(metadata.authorization_response_iss_parameter_supported).toBe(true);
+    const clientId = await register();
+    for (const decision of ["allow", "deny"]) {
+      const response = await submit(await openSignIn(clientId), TEST_PASSWORD, { decision });
+      expect(new URL(response.headers.get("Location")!).searchParams.get("iss")).toBe(metadata.issuer);
     }
   });
 

@@ -1,3 +1,7 @@
 # The password you type when you connect an AI app. At least 16 characters.
 # Left empty on purpose: the server refuses every login until you set a real one.
 OWNER_PASSWORD=""
+
+# Optional: sign-in addresses of other apps, separated by commas.
+# Claude, ChatGPT and programs on your computer are already allowed.
+# ALLOWED_REDIRECT_URIS=""

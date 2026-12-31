@@ -2,8 +2,14 @@
 // called "Claude" that sends it to their own server, and one password typed into
 // that sign-in page would hand over every memory.
 
-/** Claude on the web, desktop and mobile. */
-const KNOWN_REDIRECTS = ["https://claude.ai/api/mcp/auth_callback"];
+const KNOWN_REDIRECTS = [
+  // Claude on the web, desktop and mobile.
+  "https://claude.ai/api/mcp/auth_callback",
+  // ChatGPT. It uses this one address for servers that name themselves in every
+  // sign-in reply (RFC 9207), which the OAuth library does.
+  // https://developers.openai.com/plugins/build/auth
+  "https://chatgpt.com/connector_platform_oauth_redirect",
+];
 
 /** Programs on your own computer, such as Claude Code, listen on a port that varies. */
 const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];

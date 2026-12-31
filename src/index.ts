@@ -3,6 +3,7 @@ import { originValidationResponse } from "@modelcontextprotocol/server";
 import { passedAccess } from "./access";
 import { type AppProps, authorize, page } from "./authorize";
 import { allowStorageWrite } from "./limits";
+import { logSecurityEvent } from "./log";
 import { handleMcp } from "./mcp";
 import { passwordVersion } from "./password";
 
@@ -13,7 +14,10 @@ async function mcp(request: Request, env: Env, ctx: ExecutionContext): Promise<R
   const url = new URL(request.url);
   // MCP asks servers to refuse other websites. Apps and command-line tools send no Origin.
   const rejected = originValidationResponse(request, [url.hostname]);
-  if (rejected) return rejected;
+  if (rejected) {
+    logSecurityEvent("origin_refused", { origin: request.headers.get("Origin")?.slice(0, 300) ?? "" });
+    return rejected;
+  }
 
   const props = ctx.props as AppProps;
   if (props.passwordVersion !== (await passwordVersion(env))) {
