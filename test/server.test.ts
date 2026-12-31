@@ -264,13 +264,18 @@ describe("signing in", () => {
 });
 
 describe("a signed-in app", () => {
-  it.each(["legacy", "auto"] as const)("saves, searches and deletes (%s protocol)", async (mode) => {
+  it.each(["legacy", "auto"] as const)("saves, searches, edits and deletes (%s protocol)", async (mode) => {
     const { access_token } = await signInAs("Notebook App");
     const client = await connect(access_token, mode);
     expect(client.getProtocolEra()).toBe(mode === "auto" ? "modern" : "legacy");
 
     const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name).sort()).toEqual(["delete_memory", "save_memory", "search_memories"]);
+    expect(tools.map((tool) => tool.name).sort()).toEqual([
+      "delete_memory",
+      "save_memory",
+      "search_memories",
+      "update_memory",
+    ]);
 
     const saved = textOf(
       await client.callTool({ name: "save_memory", arguments: { content: "The demo garden has six beds" } }),
@@ -280,6 +285,15 @@ describe("a signed-in app", () => {
     const found = textOf(await client.callTool({ name: "search_memories", arguments: { query: "garden" } }));
     expect(found.memories).toEqual([saved]);
 
+    const edited = textOf(
+      await client.callTool({
+        name: "update_memory",
+        arguments: { id: saved.id, content: "The demo garden has eight beds" },
+      }),
+    );
+    expect(edited).toMatchObject({ id: saved.id, content: "The demo garden has eight beds" });
+    expect(textOf(await client.callTool({ name: "search_memories", arguments: {} })).memories).toEqual([edited]);
+
     await client.callTool({ name: "delete_memory", arguments: { id: saved.id } });
     const after = textOf(await client.callTool({ name: "search_memories", arguments: {} }));
     expect(after.memories).toEqual([]);
@@ -287,6 +301,26 @@ describe("a signed-in app", () => {
     const missing = await client.callTool({ name: "delete_memory", arguments: { id: saved.id } });
     expect(missing.isError).toBe(true);
     await client.close();
+  });
+
+  it("records who wrote the text, and refuses edits that change nothing", async () => {
+    const first = await connect((await signInAs("Notebook App")).access_token, "auto");
+    const second = await connect((await signInAs("Phone App")).access_token, "auto");
+    const { id } = textOf(await first.callTool({ name: "save_memory", arguments: { content: "Six beds" } }));
+    const edit = (arguments_: Record<string, unknown>) =>
+      second.callTool({ name: "update_memory", arguments: arguments_ });
+
+    expect(textOf(await edit({ id, about: "Garden" })).source).toBe("Notebook App");
+    expect(textOf(await edit({ id, content: "Eight beds" })).source).toBe("Phone App");
+
+    for (const arguments_ of [{ id }, { id, content: "  " }, { id: "made-up-id", content: "x" }]) {
+      expect((await edit(arguments_)).isError).toBe(true);
+    }
+    expect(textOf(await first.callTool({ name: "search_memories", arguments: {} })).memories).toMatchObject([
+      { content: "Eight beds", about: "Garden" },
+    ]);
+    await first.close();
+    await second.close();
   });
 
   it("is refused oversized input", async () => {

@@ -58,7 +58,7 @@ function consentPage(details: ConsentDescription, handle: string, headers: Heade
     : "<p><strong>Continue only if you just started this sign-in from your app.</strong></p>";
   return page(
     `Connect ${details.clientName}?`,
-    `<p>It will be able to read, add and delete your memories.</p>
+    `<p>It will be able to read, add, change and delete your memories.</p>
 <p>${publisher} Access is sent to <strong>${escapeHtml(details.redirectHost)}</strong>.</p>
 ${warning}
 <form method="post">
