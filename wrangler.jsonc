@@ -7,6 +7,9 @@
   // OAuth client metadata (SSRF protection).
   "compatibility_flags": ["global_fetch_strictly_public"],
   "observability": { "enabled": true },
+  // One public address. Preview addresses would open extra doors to the same data.
+  "workers_dev": true,
+  "preview_urls": false,
   // No IDs here, so nothing is tied to one Cloudflare account.
   "d1_databases": [{ "binding": "DB", "database_name": "ai-memory", "migrations_dir": "migrations" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }]

@@ -34,7 +34,26 @@ Then run `/mcp` inside Claude Code to sign in with your password.
 
 Your memories are stored unencrypted in the `.wrangler/` folder. Deleting that folder erases them.
 
-Putting the server online isn't set up yet. Until it is, Claude's web, desktop and mobile apps can't add it as a connector, because [they connect from Anthropic's servers](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), which can't reach your computer.
+Claude's web, desktop and mobile apps can't reach your computer, because [they connect from Anthropic's servers](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp). For those, put the server online.
+
+## Put it online
+
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
+
+```sh
+npm ci
+npx wrangler login
+npm run deploy                          # creates the database and key store, then the tables
+npx wrangler secret put OWNER_PASSWORD  # 16 characters or more
+```
+
+Use a long random password from a password manager. Until it is set, nobody can sign in.
+
+`npm run deploy` prints your address. Add it, ending in `/mcp`, as a custom connector in your AI app, then sign in with your password. To update later, pull the new code and run `npm run deploy` again. Your memories and password stay.
+
+To use your own domain, add it in the Cloudflare dashboard under the Worker's **Settings**, **Domains & Routes**. The domain isn't written in the code, so each copy keeps its own.
+
+To deploy from GitHub instead, [connect your copy of the repository](https://developers.cloudflare.com/workers/ci-cd/builds/) to the Worker and set the deploy command to `npm run deploy`. The build's API token needs permission to edit D1.
 
 ## Tests
 
