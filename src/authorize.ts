@@ -5,7 +5,9 @@ import {
   type OAuthHelpers,
 } from "@cloudflare/workers-oauth-provider";
 import { allowStorageWrite, clearAttempts, clientAddress, takeAttempt } from "./limits";
+import { logSecurityEvent } from "./log";
 import { MIN_PASSWORD_LENGTH, isOwnerPassword, ownerPassword, passwordVersion } from "./password";
+import { allowedRedirect } from "./redirects";
 
 /** What a signed-in app's tokens carry. */
 export interface AppProps {
@@ -76,11 +78,27 @@ const redirect = (location: string, headers = new Headers()) => {
 
 const tooMany = () => page("Too many attempts", "<p>Wait a while, then try again.</p>", 429);
 
+function unknownApp(redirectUri: string): Response {
+  logSecurityEvent("redirect_refused", { redirectUri: redirectUri.slice(0, 300) });
+  return page(
+    "App not allowed",
+    `<p>This server only gives access to apps it knows, and this one would send it to
+<strong>${escapeHtml(redirectUri)}</strong>.</p>
+<p>If that is an app you trust, add the address to the <code>ALLOWED_REDIRECT_URIS</code> secret.</p>`,
+    403,
+  );
+}
+
 async function showConsent(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
   // Each view stores a little state.
   if (!(await allowStorageWrite(env.DB, request, "sign-in"))) return tooMany();
 
   const authRequest = await oauth.parseAuthRequest(request);
+  if (!allowedRedirect(env, authRequest.redirectUri)) return unknownApp(authRequest.redirectUri);
+  // PKCE ties the sign-in to the app that started it. Require it from every app.
+  if (!authRequest.codeChallenge || authRequest.codeChallengeMethod !== "S256") {
+    return page("Sign-in failed", "<p>This app's sign-in is missing a required protection (PKCE).</p>", 400);
+  }
   const details = await oauth.describeConsent(authRequest);
   const consent = await oauth.beginConsent(authRequest);
   return consentPage(details, consent.handle, consent.headers);
@@ -108,16 +126,21 @@ async function submitConsent(request: Request, env: Env, oauth: OAuthHelpers): P
   const allowed =
     (await takeAttempt(env.DB, { key, max: 5, windowSeconds: FIFTEEN_MINUTES })) &&
     (await takeAttempt(env.DB, { key: "password:all", max: 100, windowSeconds: 60 * 60 }));
-  if (!allowed) return tooMany();
+  if (!allowed) {
+    logSecurityEvent("sign_in_locked_out", { address: clientAddress(request) });
+    return tooMany();
+  }
 
   const version = await passwordVersion(env);
   if (!version || !(await isOwnerPassword(env, String(form.get("password") ?? "")))) {
+    logSecurityEvent("wrong_password", { address: clientAddress(request) });
     const { search } = new URL(request.url);
     return page("Wrong password", `<p><a href="${escapeHtml(search)}">Try again</a></p>`, 401);
   }
   await clearAttempts(env.DB, key);
 
   const approved = await oauth.approveConsent(request, handle);
+  if (!allowedRedirect(env, approved.request.redirectUri)) return unknownApp(approved.request.redirectUri);
   const { clientName } = await oauth.describeConsent(approved.request);
   const props: AppProps = { app: clientName.slice(0, 100), passwordVersion: version };
   const { redirectTo } = await oauth.completeAuthorization({
@@ -127,6 +150,7 @@ async function submitConsent(request: Request, env: Env, oauth: OAuthHelpers): P
     scope: approved.request.scope,
     props,
   });
+  logSecurityEvent("signed_in", { app: props.app, address: clientAddress(request) });
   return redirect(redirectTo, approved.headers);
 }
 
@@ -143,8 +167,12 @@ export async function authorize(request: Request, env: Env, oauth: OAuthHelpers)
     if (request.method === "POST") return await submitConsent(request, env, oauth);
     return new Response("Method not allowed", { status: 405, headers: { Allow: "GET, POST" } });
   } catch (error) {
-    // Redirect back to the app only when the library says it is safe to.
-    if (error instanceof AuthorizationError && error.redirectTo) return redirect(error.redirectTo);
+    // Redirect back to the app only when the library says it is safe to, and it's one we know.
+    if (error instanceof AuthorizationError && error.redirectTo) {
+      return allowedRedirect(env, error.redirectTo.split("?")[0] ?? "")
+        ? redirect(error.redirectTo)
+        : unknownApp(error.redirectTo.split("?")[0] ?? "");
+    }
     if (error instanceof AuthorizationError) {
       return page("Sign-in failed", `<p>${escapeHtml(error.description)} Start again from your app.</p>`, 400);
     }

@@ -1,4 +1,9 @@
 // Secrets aren't listed in wrangler.jsonc, so `wrangler types` can't know about them.
 interface Env {
   OWNER_PASSWORD?: string;
+  /** Both optional: set them to require Cloudflare Access on the sign-in page. */
+  ACCESS_TEAM_DOMAIN?: string;
+  ACCESS_AUD?: string;
+  /** Optional: sign-in addresses of apps besides Claude, separated by commas. */
+  ALLOWED_REDIRECT_URIS?: string;
 }

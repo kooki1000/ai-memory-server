@@ -9,6 +9,7 @@ export default defineConfig({
       miniflare: {
         bindings: {
           OWNER_PASSWORD: TEST_PASSWORD,
+          ALLOWED_REDIRECT_URIS: "https://app.example/callback",
           TEST_MIGRATIONS: await readD1Migrations("./migrations"),
         },
       },

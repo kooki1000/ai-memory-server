@@ -1,5 +1,6 @@
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { logSecurityEvent } from "./log";
 import { MEMORY_TYPES, deleteMemory, saveMemory, searchMemories } from "./memory";
 
 const INSTRUCTIONS = [
@@ -57,10 +58,11 @@ function createServer(db: D1Database, app: string): McpServer {
       inputSchema: z.object({ id: z.string().max(100) }),
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     },
-    async ({ id }) =>
-      (await deleteMemory(db, id))
-        ? reply({ deleted: id })
-        : { ...reply({ error: "No memory has that id." }), isError: true },
+    async ({ id }) => {
+      if (!(await deleteMemory(db, id))) return { ...reply({ error: "No memory has that id." }), isError: true };
+      logSecurityEvent("memory_deleted", { id, app });
+      return reply({ deleted: id });
+    },
   );
 
   return server;

@@ -1,5 +1,6 @@
 import { OAuthError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { originValidationResponse } from "@modelcontextprotocol/server";
+import { passedAccess } from "./access";
 import { type AppProps, authorize, page } from "./authorize";
 import { allowStorageWrite } from "./limits";
 import { handleMcp } from "./mcp";
@@ -30,6 +31,10 @@ async function mcp(request: Request, env: Env, ctx: ExecutionContext): Promise<R
 async function site(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (pathname === "/authorize") {
+    // Checked before anything is stored or counted, so strangers can't cause either.
+    if (!(await passedAccess(request, env))) {
+      return page("Not allowed", "<p>This sign-in page is protected by Cloudflare Access.</p>", 403);
+    }
     return authorize(request, env, (env as Env & { OAUTH_PROVIDER: OAuthHelpers }).OAUTH_PROVIDER);
   }
   if (pathname === "/") {
@@ -85,11 +90,32 @@ function createProvider(origin: string, env: Env): OAuthProvider<Env> {
   });
 }
 
+const LOOPBACK_HOSTS = ["localhost", "127.0.0.1", "[::1]"];
+
+/** Passwords and tokens must never travel unencrypted, except to your own computer. */
+function insecure(url: URL): boolean {
+  return url.protocol !== "https:" && !LOOPBACK_HOSTS.includes(url.hostname);
+}
+
+/** Tells browsers to use only HTTPS for this address from now on. */
+function withHsts(response: Response): Response {
+  const secured = new Response(response.body, response);
+  secured.headers.set("Strict-Transport-Security", "max-age=31536000");
+  return secured;
+}
+
+async function respond(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (!(await withinAllowance(request, env))) {
+    return Response.json({ error: "temporarily_unavailable" }, { status: 429 });
+  }
+  return createProvider(new URL(request.url).origin, env).fetch(request, env, ctx);
+}
+
 export default {
   async fetch(request, env, ctx) {
-    if (!(await withinAllowance(request, env))) {
-      return Response.json({ error: "temporarily_unavailable" }, { status: 429 });
-    }
-    return createProvider(new URL(request.url).origin, env).fetch(request, env, ctx);
+    const url = new URL(request.url);
+    if (insecure(url)) return new Response("Use https", { status: 403 });
+    const response = await respond(request, env, ctx);
+    return url.protocol === "https:" ? withHsts(response) : response;
   },
 } satisfies ExportedHandler<Env>;
