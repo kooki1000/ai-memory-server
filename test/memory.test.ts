@@ -1,7 +1,7 @@
 import { applyD1Migrations, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
-import { beforeEach, describe, expect, it } from "vitest";
-import { deleteMemory, saveMemory, searchMemories, toFtsQuery } from "../src/memory";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { deleteMemory, saveMemory, searchMemories, toFtsQuery, updateMemory } from "../src/memory";
 
 // All data here is made up.
 beforeEach(async () => {
@@ -59,6 +59,26 @@ describe("memory store", () => {
       expect(await contents({ query })).toEqual(["The weather station is on the roof"]);
     }
     expect(await contents({ query: "Sam's" })).toEqual(["Sam's dog is called Biscuit"]);
+  });
+
+  it("changes only what is given, and searches the new text", async () => {
+    const saved = await saveMemory(env.DB, { content: "The fence is blue", about: "Garden", source: "First App" });
+    vi.useFakeTimers({ now: Date.now() + 60_000 });
+    const edited = await updateMemory(env.DB, saved.id, { content: "The fence is green", source: "Second App" });
+    vi.useRealTimers();
+
+    expect(edited).toMatchObject({ id: saved.id, about: "Garden", source: "Second App", created_at: saved.created_at });
+    expect(edited!.updated_at > saved.updated_at).toBe(true);
+    expect(await contents({ query: "blue" })).toEqual([]);
+    expect(await contents({ query: "green" })).toEqual(["The fence is green"]);
+
+    const retyped = await updateMemory(env.DB, saved.id, { type: "project", about: "" });
+    expect(retyped).toMatchObject({ content: "The fence is green", type: "project", about: null, source: "Second App" });
+    expect(await contents({ query: "garden" })).toEqual([]);
+    expect(await updateMemory(env.DB, "made-up-id", { content: "x" })).toBeNull();
+    // An edit made from an older reading changes nothing.
+    expect(await updateMemory(env.DB, saved.id, { content: "The fence is red" }, saved.updated_at)).toBeNull();
+    expect(await contents({})).toEqual(["The fence is green"]);
   });
 
   it("deletes a memory from the table and the index", async () => {

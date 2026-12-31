@@ -18,6 +18,15 @@ export interface NewMemory {
   source?: string;
 }
 
+/** What to change. Anything left out stays as it is. */
+export interface MemoryChanges {
+  content?: string;
+  type?: MemoryType;
+  /** An empty string removes the name. */
+  about?: string;
+  source?: string;
+}
+
 export interface SearchOptions {
   query?: string;
   type?: MemoryType;
@@ -25,7 +34,8 @@ export interface SearchOptions {
   limit?: number;
 }
 
-const COLUMNS = "m.id, m.content, m.type, m.about, m.source, m.created_at, m.updated_at";
+const COLUMN_NAMES = ["id", "content", "type", "about", "source", "created_at", "updated_at"];
+const COLUMNS = COLUMN_NAMES.map((name) => `m.${name}`).join(", ");
 
 // Words so common that they would match almost every memory.
 const STOP_WORDS = new Set(
@@ -102,6 +112,40 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
     .bind(...values)
     .all<Memory>();
   return results;
+}
+
+/**
+ * Returns the memory as it now reads, or null if nothing was changed: no memory
+ * has that id, or it no longer reads as of `readAt`. The old text isn't kept.
+ */
+export async function updateMemory(
+  db: D1Database,
+  id: string,
+  changes: MemoryChanges,
+  readAt?: string,
+): Promise<Memory | null> {
+  const fields = {
+    content: changes.content,
+    type: changes.type,
+    about: changes.about === undefined ? undefined : changes.about.trim() || null,
+    source: changes.source,
+    updated_at: new Date().toISOString(),
+  };
+  // Column names are the keys above, never anything the caller sent.
+  const changed = Object.entries(fields).filter(([, value]) => value !== undefined);
+  const unchangedSince = readAt === undefined ? [] : [readAt];
+  return db
+    .prepare(
+      `UPDATE memories SET ${changed.map(([column]) => `${column} = ?`).join(", ")}
+       WHERE id = ?${unchangedSince.length > 0 ? " AND updated_at = ?" : ""}
+       RETURNING ${COLUMN_NAMES.join(", ")}`,
+    )
+    .bind(...changed.map(([, value]) => value), id, ...unchangedSince)
+    .first<Memory>();
+}
+
+export async function memoryExists(db: D1Database, id: string): Promise<boolean> {
+  return (await db.prepare("SELECT 1 FROM memories WHERE id = ?").bind(id).first()) !== null;
 }
 
 export async function deleteMemory(db: D1Database, id: string): Promise<boolean> {
