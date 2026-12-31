@@ -42,7 +42,7 @@ async function site(request: Request, env: Env): Promise<Response> {
     return authorize(request, env, (env as Env & { OAUTH_PROVIDER: OAuthHelpers }).OAUTH_PROVIDER);
   }
   // Visitors aren't told what runs here.
-  return page("Not found", "", 404);
+  return new Response("Not found", { status: 404 });
 }
 
 /** Whether an anonymous request that would store something is still allowed to. */

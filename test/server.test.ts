@@ -335,13 +335,11 @@ describe("transport", () => {
 });
 
 describe("visitors", () => {
-  it("only see Not found, without the server's name", async () => {
+  it("only see a bare Not found", async () => {
     for (const path of ["/", "/anything", "/authorize/anything", "/mcp-anything"]) {
       const response = await call(path);
       expect(response.status).toBe(404);
-      const body = await response.text();
-      expect(body).toContain("<h1>Not found</h1>");
-      expect(body).not.toMatch(/memory|mcp/i);
+      expect(await response.text()).toBe("Not found");
     }
   });
 });
