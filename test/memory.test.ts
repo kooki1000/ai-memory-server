@@ -117,7 +117,7 @@ describe("memory store", () => {
     await updateMemory(env.DB, saved.id, {});
     await updateMemory(env.DB, saved.id, { content: "Eight beds" });
 
-    const [earlier, ...others] = await memoryHistory(env.DB, saved.id);
+    const [earlier, ...others] = (await memoryHistory(env.DB, saved.id)).versions;
     expect(others).toEqual([]);
     expect(earlier).toMatchObject({ content: "Six beds", about: "Garden", source: "First App" });
 
@@ -126,11 +126,24 @@ describe("memory store", () => {
     expect(await contents({ query: "six" })).toEqual(["Six beds"]);
     expect(await contents({ query: "eight" })).toEqual([]);
     // The restore can be undone too.
-    expect((await memoryHistory(env.DB, saved.id)).map((v) => v.content)).toEqual(["Eight beds", "Six beds"]);
+    expect((await memoryHistory(env.DB, saved.id)).versions.map((v) => v.content)).toEqual(["Eight beds", "Six beds"]);
 
     const other = await saveMemory(env.DB, { content: "Unrelated" });
     expect(await restoreVersion(env.DB, other.id, earlier!.version)).toBeNull();
     expect(await contents({ query: "unrelated" })).toEqual(["Unrelated"]);
+  });
+
+  it("can page back to the first version after many edits", async () => {
+    const saved = await saveMemory(env.DB, { content: "version 0" });
+    for (let i = 1; i <= 25; i++) await updateMemory(env.DB, saved.id, { content: `version ${i}` });
+
+    const newest = await memoryHistory(env.DB, saved.id);
+    expect(newest.versions).toHaveLength(20);
+    expect(newest.more).toBe(true);
+    const oldest = await memoryHistory(env.DB, saved.id, newest.versions.at(-1)!.version);
+    expect(oldest.more).toBe(false);
+    expect(oldest.versions.at(-1)!.content).toBe("version 0");
+    expect(oldest.versions).toHaveLength(5);
   });
 
   it("erases a memory and its earlier versions for good", async () => {

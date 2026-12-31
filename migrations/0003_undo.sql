@@ -6,7 +6,8 @@ ALTER TABLE memories ADD COLUMN deleted_at TEXT;
 
 -- What a memory said before each edit, also kept for 30 days.
 CREATE TABLE memory_history (
-  version     INTEGER PRIMARY KEY,
+  -- AUTOINCREMENT, so a number is never given to a second version.
+  version     INTEGER PRIMARY KEY AUTOINCREMENT,
   memory_id   TEXT NOT NULL,
   content     TEXT NOT NULL,
   type        TEXT NOT NULL,

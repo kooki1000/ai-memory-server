@@ -194,16 +194,24 @@ export async function undeleteMemory(db: D1Database, id: string): Promise<Memory
     .first<Memory>();
 }
 
-/** Earlier versions, newest first. */
-export async function memoryHistory(db: D1Database, id: string): Promise<Version[]> {
+/** How many earlier versions come in one go. */
+export const HISTORY_PAGE = 20;
+
+/** Earlier versions, newest first. `before` carries on from an older version number. */
+export async function memoryHistory(
+  db: D1Database,
+  id: string,
+  before = Number.MAX_SAFE_INTEGER,
+): Promise<{ versions: Version[]; more: boolean }> {
+  // One extra row shows whether there are older ones.
   const { results } = await db
     .prepare(
       `SELECT version, content, type, about, source, updated_at, replaced_at FROM memory_history
-       WHERE memory_id = ? ORDER BY version DESC LIMIT 20`,
+       WHERE memory_id = ? AND version < ? ORDER BY version DESC LIMIT ?`,
     )
-    .bind(id)
+    .bind(id, before, HISTORY_PAGE + 1)
     .all<Version>();
-  return results;
+  return { versions: results.slice(0, HISTORY_PAGE), more: results.length > HISTORY_PAGE };
 }
 
 /**

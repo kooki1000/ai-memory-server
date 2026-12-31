@@ -135,11 +135,14 @@ function createServer(db: D1Database, app: string): McpServer {
     "memory_history",
     {
       title: "See earlier versions",
-      description: `List what one memory said before its edits in the last ${KEEP_DAYS} days, newest first.`,
-      inputSchema: z.object({ id }),
+      description: `List what one memory said before its edits in the last ${KEEP_DAYS} days, newest first. If more is true, call again with before set to the last version listed.`,
+      inputSchema: z.object({
+        id,
+        before: z.number().int().optional().describe("Only versions older than this version number."),
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    async ({ id }) => reply({ versions: await memoryHistory(db, id) }),
+    async ({ id, before }) => reply(await memoryHistory(db, id, before)),
   );
 
   server.registerTool(
