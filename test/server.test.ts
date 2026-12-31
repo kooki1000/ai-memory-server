@@ -429,6 +429,11 @@ describe("which apps can be given access", () => {
     }
   });
 
+  it("warns against allowing a sign-in you didn't start", async () => {
+    const page = await signInPage("https://chatgpt.com/connector_platform_oauth_redirect");
+    expect(await page.text()).toContain("Continue only if you just started");
+  });
+
   it("allows ChatGPT's one address and nothing near it", async () => {
     for (const uri of [
       "https://chatgpt.com/connector/oauth/some-other-id",

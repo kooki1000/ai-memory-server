@@ -112,7 +112,7 @@ The tests go through the whole flow an app does, from registering and signing in
 - Sign-ins, wrong passwords and deletes are written to the Worker's logs, without passwords or memory text.
 - The password must be at least 16 characters. Until one is set, nobody can sign in.
 - Five wrong tries from one address lock it out for 15 minutes, and there is an overall cap of 100 an hour. Someone with many addresses could keep you locked out. Emptying the `attempts` table lifts any lockout. On your computer: `npx wrangler d1 execute DB --local --command "DELETE FROM attempts"`.
-- Without the password, people can still open the sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working.
+- Without the password, people can still open the sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working, except that one which signs its token requests, as ChatGPT can, has a daily cap that strangers can use up too.
 - A deleted memory is gone from search and from the server, but Cloudflare can restore the database to any point in the last 7 days on the free plan ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)).
 - Changing the password signs every app out.
 - An app stays signed in while you use it and drops off after 30 idle days.

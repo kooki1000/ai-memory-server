@@ -52,14 +52,15 @@ function consentPage(details: ConsentDescription, handle: string, headers: Heade
   const publisher = details.clientDomain
     ? `Published by <strong>${escapeHtml(details.clientDomain)}</strong>.`
     : "The app chose this name itself, so it isn't verified.";
-  const local = details.redirectIsLoopback
+  // Someone else can start a sign-in and send you the link, so say when not to allow it.
+  const warning = details.redirectIsLoopback
     ? "<p><strong>This gives access to a program on your computer.</strong> Continue only if you just started signing in from it.</p>"
-    : "";
+    : "<p><strong>Continue only if you just started this sign-in from your app.</strong></p>";
   return page(
     `Connect ${details.clientName}?`,
     `<p>It will be able to read, add and delete your memories.</p>
 <p>${publisher} Access is sent to <strong>${escapeHtml(details.redirectHost)}</strong>.</p>
-${local}
+${warning}
 <form method="post">
   <input type="hidden" name="handle" value="${escapeHtml(handle)}">
   <p><label>Your password<br><input type="password" name="password" autocomplete="current-password" autofocus></label></p>
