@@ -12,7 +12,7 @@ Your apps get three tools:
 
 A memory is up to 8,000 characters of text, with an optional type and the name of the person or project it's about. Apps are asked to save chats as short summaries, not transcripts.
 
-It uses nothing specific to one AI app. Any app that supports remote MCP servers with OAuth should work once it is [allowed to sign in](#which-apps-can-sign-in), though so far it has only been tested with the official MCP client.
+It uses nothing specific to one AI app. Any app that supports remote MCP servers with OAuth should work once it is [allowed to sign in](#which-apps-can-sign-in), though so far it has only been tested with Claude and the official MCP client.
 
 ## Run it on your computer
 
@@ -51,6 +51,8 @@ Use a long random password from a password manager. Until it is set, nobody can 
 
 `npm run deploy` prints your address. Add it, ending in `/mcp`, as a custom connector in your AI app, then sign in with your password.
 
+For ChatGPT, use its website: open **Plugins**, add a custom MCP server with that address and **OAuth**, then install the plugin it creates. Whether ChatGPT can save and delete, or only search, [depends on your plan](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+
 To update later, run `git checkout wrangler.jsonc` (deploying writes your database IDs into it), pull the new code and run `npm run deploy` again. Your memories and password stay.
 
 To use your own domain, deploy with `npm run deploy -- --domain memory.example.com`, and keep adding `--domain` on every update. This also turns the `workers.dev` address off. The domain isn't written in the code, so each copy keeps its own.
@@ -59,7 +61,9 @@ To deploy from GitHub instead, [connect your copy of the repository](https://dev
 
 ### Which apps can sign in
 
-Out of the box, only Claude and programs on your own computer can be given access. For another app, add the sign-in address it uses (the refusal page shows it):
+Out of the box, only Claude, ChatGPT and programs on your own computer can be given access. Their sign-in addresses are shared by all their users, so only approve a sign-in you just started.
+
+For another app, add the sign-in address it uses (the refusal page shows it):
 
 ```sh
 npx wrangler secret put ALLOWED_REDIRECT_URIS  # full addresses, separated by commas
@@ -118,6 +122,6 @@ The tests go through the whole flow an app does, from registering and signing in
 
 ## Limits
 
-- You can't export or edit memories yet. Export comes next.
+- You can't export or edit memories yet.
 - Word endings are only understood in English. Languages written without spaces search poorly.
 - The rate limits slow down abuse but can't stop a large flood from using up a day's free quota.
