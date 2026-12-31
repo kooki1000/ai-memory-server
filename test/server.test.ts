@@ -1,6 +1,7 @@
 import { applyD1Migrations, createExecutionContext, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import { clientAddress } from "../src/limits";
@@ -330,5 +331,108 @@ describe("transport", () => {
 
     const local = await call("http://localhost:8787/");
     expect(local.status).toBe(200);
+  });
+});
+
+describe("Cloudflare Access on the sign-in page", () => {
+  const TEAM = "https://made-up.cloudflareaccess.com";
+  const AUD = "made-up-audience";
+  const settings = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+
+  /** Stands in for Access: a signing key, and its public half at the team's address. */
+  async function fakeAccess() {
+    const { publicKey, privateKey } = await generateKeyPair("RS256");
+    const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: "test", alg: "RS256" }] };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      expect(String(input instanceof Request ? input.url : input)).toBe(`${TEAM}/cdn-cgi/access/certs`);
+      return Response.json(jwks);
+    });
+    return (claims: { iss?: string; aud?: string; exp?: string } = {}, key = privateKey) =>
+      new SignJWT({ email: "owner@example.com" })
+        .setProtectedHeader({ alg: "RS256", kid: "test" })
+        .setIssuer(claims.iss ?? TEAM)
+        .setAudience(claims.aud ?? AUD)
+        .setExpirationTime(claims.exp ?? "5m")
+        .sign(key);
+  }
+
+  const view = (token?: string, overrides: Partial<Env> = settings) =>
+    call("/authorize", token ? { headers: { "Cf-Access-Jwt-Assertion": token } } : {}, overrides);
+
+  it("lets through only tokens that Access signed for this app", async () => {
+    const sign = await fakeAccess();
+    const stranger = await generateKeyPair("RS256");
+
+    for (const token of [
+      undefined,
+      "not-a-token",
+      await sign({ aud: "another-app" }),
+      await sign({ iss: "https://other.cloudflareaccess.com" }),
+      await sign({ exp: "-1m" }),
+      await sign({}, stranger.privateKey),
+    ]) {
+      expect((await view(token)).status).toBe(403);
+    }
+
+    // Past the check, this bare request fails for having no sign-in details.
+    expect((await view(await sign())).status).toBe(400);
+    vi.restoreAllMocks();
+  });
+
+  it("refuses everyone when only half set up", async () => {
+    expect((await view(undefined, { ACCESS_AUD: AUD })).status).toBe(403);
+  });
+
+  it("leaves the paths apps call open", async () => {
+    const response = await call("/.well-known/oauth-authorization-server", {}, settings);
+    expect(response.status).toBe(200);
+  });
+});
+
+describe("which apps can be given access", () => {
+  async function signInPage(redirectUri: string, extra: Record<string, string> = {}) {
+    const registered = await call("/oauth/register", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ client_name: "Claude", redirect_uris: [redirectUri], token_endpoint_auth_method: "none" }),
+    });
+    const { client_id } = (await registered.json()) as { client_id: string };
+    const { challenge } = await pkce();
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id,
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      resource: `${ORIGIN}/mcp`,
+      ...extra,
+    });
+    return call(`/authorize?${query}`);
+  }
+
+  it("allows Claude and programs on your own computer", async () => {
+    for (const uri of [
+      "https://claude.ai/api/mcp/auth_callback",
+      "http://localhost:3118/callback",
+      "http://127.0.0.1:52011/callback",
+    ]) {
+      expect((await signInPage(uri)).status).toBe(200);
+    }
+  });
+
+  it("refuses an app that only calls itself Claude", async () => {
+    for (const uri of ["https://attacker.example/callback", "https://claude.ai.attacker.example/api/mcp/auth_callback"]) {
+      const response = await signInPage(uri);
+      expect(response.status).toBe(403);
+      expect(await response.text()).not.toContain('type="password"');
+    }
+  });
+
+  it("refuses a sign-in without PKCE", async () => {
+    const response = await signInPage("https://claude.ai/api/mcp/auth_callback", {
+      code_challenge: "",
+      code_challenge_method: "",
+    });
+    expect(response.status).not.toBe(200);
   });
 });

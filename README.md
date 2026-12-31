@@ -12,7 +12,7 @@ Your apps get three tools:
 
 A memory is up to 8,000 characters of text, with an optional type and the name of the person or project it's about. Apps are asked to save chats as short summaries, not transcripts.
 
-It uses nothing specific to one AI app. Any app that supports remote MCP servers with OAuth should work, though so far it has only been tested with the official MCP client.
+It uses nothing specific to one AI app. Any app that supports remote MCP servers with OAuth should work once it is [allowed to sign in](#which-apps-can-sign-in), though so far it has only been tested with the official MCP client.
 
 ## Run it on your computer
 
@@ -49,11 +49,36 @@ npx wrangler secret put OWNER_PASSWORD  # 16 characters or more
 
 Use a long random password from a password manager. Until it is set, nobody can sign in.
 
-`npm run deploy` prints your address. Add it, ending in `/mcp`, as a custom connector in your AI app, then sign in with your password. To update later, pull the new code and run `npm run deploy` again. Your memories and password stay.
+`npm run deploy` prints your address. Add it, ending in `/mcp`, as a custom connector in your AI app, then sign in with your password.
 
-To use your own domain, add it in the Cloudflare dashboard under the Worker's **Settings**, **Domains & Routes**. The domain isn't written in the code, so each copy keeps its own. To turn the `workers.dev` address off once your domain works, deploy with `npx wrangler deploy --domain your.domain`.
+To update later, run `git checkout wrangler.jsonc` (deploying writes your database IDs into it), pull the new code and run `npm run deploy` again. Your memories and password stay.
 
-To deploy from GitHub instead, [connect your copy of the repository](https://developers.cloudflare.com/workers/ci-cd/builds/) to the Worker and set the deploy command to `npm run deploy`. The build's API token needs permission to edit D1.
+To use your own domain, deploy with `npm run deploy -- --domain memory.example.com`, and keep adding `--domain` on every update. This also turns the `workers.dev` address off. The domain isn't written in the code, so each copy keeps its own.
+
+To deploy from GitHub instead, [connect your copy of the repository](https://developers.cloudflare.com/workers/ci-cd/builds/) to the Worker, set the deploy command to `npm run deploy` (plus `-- --domain ...` if you use one) and turn off builds for other branches. The build's API token needs permission to edit D1.
+
+### Which apps can sign in
+
+Out of the box, only Claude and programs on your own computer can be given access. For another app, add the sign-in address it uses (the refusal page shows it):
+
+```sh
+npx wrangler secret put ALLOWED_REDIRECT_URIS  # full addresses, separated by commas
+```
+
+### Optional: a second check with Cloudflare Access
+
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) can ask who you are before the password page even loads. It is free for up to 50 users, though Cloudflare asks for payment details, and it needs your own domain.
+
+1. In the Cloudflare dashboard, open **Zero Trust** and pick a team name and the free plan.
+2. Under **Access controls**, **Applications**, add a self-hosted application for your domain with the path `authorize`. Allow only your own email address.
+3. Give the server your team domain (`<team>.cloudflareaccess.com`) and the application's AUD tag:
+
+```sh
+npx wrangler secret put ACCESS_TEAM_DOMAIN
+npx wrangler secret put ACCESS_AUD
+```
+
+Protect only `/authorize`. Apps call the other paths themselves and can't pass an Access login. The server checks Access's signature itself, so the page stays closed on any address Access doesn't cover.
 
 ## Tests
 
@@ -79,6 +104,8 @@ The tests go through the whole flow an app does, from registering and signing in
 ## Security
 
 - The server refuses plain HTTP, except on your own computer.
+- Access is only ever sent to apps on the allowed list, and every app must use PKCE.
+- Sign-ins, wrong passwords and deletes are written to the Worker's logs, without passwords or memory text.
 - The password must be at least 16 characters. Until one is set, nobody can sign in.
 - Five wrong tries from one address lock it out for 15 minutes, and there is an overall cap of 100 an hour. Someone with many addresses could keep you locked out. Emptying the `attempts` table lifts any lockout. On your computer: `npx wrangler d1 execute DB --local --command "DELETE FROM attempts"`.
 - Without the password, people can still open the sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working.
