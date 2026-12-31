@@ -4,3 +4,5 @@ node_modules/
 .env
 worker-configuration.d.ts
 *.log
+# Exported memories are personal. Never commit them.
+memories.md

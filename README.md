@@ -90,6 +90,17 @@ npx wrangler secret put ACCESS_AUD
 
 Protect only `/authorize`. Apps call the other paths themselves and can't pass an Access login. The server checks Access's signature itself, so the page stays closed on any address Access doesn't cover.
 
+## Export your memories
+
+```sh
+npm ci
+npx wrangler login
+npm run export              # from your server online
+npm run export -- --local   # from the copy on your computer
+```
+
+This writes every memory that isn't deleted to `memories.md`, grouped by kind, so you can read them or take them elsewhere. The file isn't encrypted and Git ignores it. Delete it when you're done.
+
 ## Tests
 
 ```sh
@@ -134,6 +145,6 @@ The tests go through the whole flow an app does, from registering and signing in
 
 ## Limits
 
-- You can't export memories yet.
+- Export needs a computer with Node, and there is no import.
 - Word endings are only understood in English. Languages written without spaces search poorly.
 - The rate limits slow down abuse but can't stop a large flood from using up a day's free quota.

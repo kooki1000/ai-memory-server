@@ -13,6 +13,7 @@
     "deploy": "wrangler deploy",
     "postdeploy": "wrangler d1 migrations apply DB --remote",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "export": "node scripts/export.ts",
     "typecheck": "wrangler types && tsc --noEmit",
     "test": "vitest run"
   },
