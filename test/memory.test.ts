@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   deleteMemory,
   eraseMemory,
+  listProjects,
   memoryHistory,
   purgeExpired,
   restoreVersion,
+  resumeProject,
   saveMemory,
   searchMemories,
   toFtsQuery,
@@ -90,6 +92,39 @@ describe("memory store", () => {
     // An edit made from an older reading changes nothing.
     expect(await updateMemory(env.DB, saved.id, { content: "The fence is red" }, saved.updated_at)).toBeNull();
     expect(await contents({})).toEqual(["The fence is green"]);
+  });
+
+  it("gathers a project's state, decisions and other recent memories", async () => {
+    const about = "Garden";
+    await saveMemory(env.DB, { content: "Beds built. Next: buy soil", type: "project", about });
+    await saveMemory(env.DB, { content: "Use raised beds, the ground is clay", type: "decision", about });
+    await saveMemory(env.DB, { content: "Talked about tomatoes", type: "chat", about: "garden" });
+    await saveMemory(env.DB, { content: "Unrelated", type: "project", about: "Shed" });
+
+    const { state, decisions, recent } = await resumeProject(env.DB, "GARDEN");
+    expect(state.map((memory) => memory.content)).toEqual(["Beds built. Next: buy soil"]);
+    expect(decisions.map((memory) => memory.content)).toEqual(["Use raised beds, the ground is clay"]);
+    expect(recent.map((memory) => memory.content)).toEqual(["Talked about tomatoes"]);
+  });
+
+  it("lists projects once each, latest first, and leaves out people", async () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00Z") });
+    await saveMemory(env.DB, { content: "a", type: "project", about: "garden" });
+    vi.advanceTimersByTime(60_000);
+    await saveMemory(env.DB, { content: "b", type: "project", about: "Shed" });
+    vi.advanceTimersByTime(60_000);
+    await saveMemory(env.DB, { content: "c", type: "decision", about: "Garden" });
+    await saveMemory(env.DB, { content: "d", type: "person", about: "Sam" });
+    await saveMemory(env.DB, { content: "e", type: "project" });
+    vi.useRealTimers();
+
+    expect((await listProjects(env.DB)).map((project) => project.name)).toEqual(["Garden", "Shed"]);
+
+    // A deleted memory no longer counts.
+    const [shed] = await searchMemories(env.DB, { about: "Shed" });
+    await deleteMemory(env.DB, shed!.id);
+    expect((await listProjects(env.DB)).map((project) => project.name)).toEqual(["Garden"]);
+    expect((await resumeProject(env.DB, "Shed")).state).toEqual([]);
   });
 
   it("hides a deleted memory until it is restored", async () => {

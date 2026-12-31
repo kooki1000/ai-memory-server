@@ -133,6 +133,31 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
   return results;
 }
 
+/** Names that have project or decision memories, most recently touched first. */
+export async function listProjects(db: D1Database): Promise<{ name: string; updated_at: string }[]> {
+  // With MAX(), SQLite takes `about` from the newest row, so its spelling wins.
+  const { results } = await db
+    .prepare(
+      `SELECT about AS name, MAX(updated_at) AS updated_at FROM memories
+       WHERE type IN ('project', 'decision') AND about IS NOT NULL AND deleted_at IS NULL
+       GROUP BY about COLLATE NOCASE ORDER BY updated_at DESC LIMIT 20`,
+    )
+    .all<{ name: string; updated_at: string }>();
+  return results;
+}
+
+/** What someone needs to carry on with a project, each list newest first. */
+export async function resumeProject(db: D1Database, name: string) {
+  const [state, decisions, latest] = await Promise.all([
+    searchMemories(db, { about: name, type: "project", limit: 3 }),
+    searchMemories(db, { about: name, type: "decision", limit: 10 }),
+    searchMemories(db, { about: name, limit: 20 }),
+  ]);
+  const listed = new Set([...state, ...decisions].map((memory) => memory.id));
+  const recent = latest.filter((memory) => !listed.has(memory.id)).slice(0, 5);
+  return { state, decisions, recent };
+}
+
 /**
  * Returns the memory as it now reads, or null if nothing was changed: no memory
  * has that id, or it no longer reads as of `readAt`.

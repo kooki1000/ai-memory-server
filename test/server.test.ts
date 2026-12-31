@@ -274,6 +274,7 @@ describe("a signed-in app", () => {
       "delete_memory",
       "memory_history",
       "restore_memory",
+      "resume_project",
       "save_memory",
       "search_memories",
       "update_memory",
@@ -331,6 +332,30 @@ describe("a signed-in app", () => {
     expect(textOf(await first.callTool({ name: "search_memories", arguments: {} })).memories).toMatchObject([
       { content: "Eight beds", about: "Garden" },
     ]);
+    await first.close();
+    await second.close();
+  });
+
+  it("can pick up a project where another app left it", async () => {
+    const first = await connect((await signInAs("Notebook App")).access_token, "auto");
+    const second = await connect((await signInAs("Phone App")).access_token, "auto");
+    const state = textOf(
+      await first.callTool({
+        name: "save_memory",
+        arguments: { content: "Beds built. Next: buy soil", type: "project", about: "Garden" },
+      }),
+    );
+    const resume = async (arguments_: Record<string, unknown>) =>
+      textOf(await second.callTool({ name: "resume_project", arguments: arguments_ }));
+
+    expect(await resume({})).toEqual({ projects: [{ name: "Garden", updated_at: state.updated_at }] });
+    expect(await resume({ project: "garden" })).toEqual({
+      project: "garden",
+      state: [state],
+      decisions: [],
+      recent: [],
+    });
+    expect((await resume({ project: "Gardens" })).projects).toMatchObject([{ name: "Garden" }]);
     await first.close();
     await second.close();
   });
