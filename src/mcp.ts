@@ -87,7 +87,7 @@ function createServer(db: D1Database, app: string): McpServer {
     {
       title: "Pick up where you left off",
       description:
-        "Get what is needed to carry on with a project: where it stands and what comes next, the decisions made and why, and other recent memories about it. Leave out the name to list the projects.",
+        "Get what is needed to carry on with a project: where it stands and what comes next, the decisions made and why, and other recent memories about it. It returns only the newest of each, so search for older ones. Leave out the name to list the 20 latest projects.",
       inputSchema: z.object({
         project: about.optional().describe("The project's name, as saved in about (ignores case)."),
       }),

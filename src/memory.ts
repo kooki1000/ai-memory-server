@@ -171,8 +171,8 @@ export async function resumeProject(db: D1Database, name: string) {
     searchMemories(db, { about: name, type: "decision", limit: 10 }),
     searchMemories(db, { about: name, limit: 20 }),
   ]);
-  const listed = new Set([...state, ...decisions].map((memory) => memory.id));
-  const recent = latest.filter((memory) => !listed.has(memory.id)).slice(0, 5);
+  // Older states and decisions are left out, so they don't pass for something else.
+  const recent = latest.filter((memory) => memory.type !== "project" && memory.type !== "decision").slice(0, 5);
   return { state, decisions, recent };
 }
 
