@@ -16,7 +16,7 @@ Your apps get seven tools:
 
 A memory is up to 8,000 characters of text, with an optional type and the name of the person or project it's about. Apps are asked to save chats as short summaries, not transcripts.
 
-It uses nothing specific to one AI app. Any app that supports remote MCP servers with OAuth should work once it is [allowed to sign in](#which-apps-can-sign-in), though so far it has only been tested with Claude and the official MCP client.
+It uses nothing specific to one AI app. Any app that supports remote MCP servers with OAuth should work once it is [allowed to sign in](#which-apps-can-sign-in), though so far it has only been tested with Claude, ChatGPT and the official MCP client.
 
 ## Run it on your computer
 
