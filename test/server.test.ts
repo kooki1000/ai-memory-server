@@ -330,7 +330,17 @@ describe("transport", () => {
     expect(secure.headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
 
     const local = await call("http://localhost:8787/");
-    expect(local.status).toBe(200);
+    expect(local.status).toBe(404);
+  });
+});
+
+describe("visitors", () => {
+  it("only see a bare Not found", async () => {
+    for (const path of ["/", "/anything", "/authorize/anything", "/mcp-anything"]) {
+      const response = await call(path);
+      expect(response.status).toBe(404);
+      expect(await response.text()).toBe("Not found");
+    }
   });
 });
 
