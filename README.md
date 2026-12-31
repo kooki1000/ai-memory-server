@@ -2,12 +2,13 @@
 
 One memory you can use across your AI apps. It is a remote [MCP](https://modelcontextprotocol.io) server that runs on Cloudflare Workers and keeps what you tell it in your own database.
 
-Your apps get six tools:
+Your apps get seven tools:
 
 | Tool | What it does |
 | --- | --- |
 | `save_memory` | Saves a note, person, project, chat summary or decision |
 | `search_memories` | Finds memories by keyword, type or name |
+| `resume_project` | Picks up a project where you left off: its state, next step and decisions |
 | `update_memory` | Corrects or adds to one |
 | `delete_memory` | Deletes one, restorable for 30 days unless you say forever |
 | `memory_history` | Shows what one said before its edits |
@@ -96,7 +97,7 @@ npm test
 npm run typecheck
 ```
 
-The tests go through the whole flow an app does, from registering and signing in to saving, searching, editing, deleting and restoring. All their data is made up.
+The tests go through the whole flow an app does, from registering and signing in to saving, searching, resuming a project, editing, deleting and restoring. All their data is made up.
 
 ## Design choices
 
@@ -111,6 +112,8 @@ The tests go through the whole flow an app does, from registering and signing in
 **The source is recorded by the server.** Each memory notes which app wrote its text, taken from the sign-in, so the model can't get it wrong.
 
 **Deletes and edits can be undone for 30 days.** AI apps make mistakes, so a deleted memory is only hidden, and the database keeps what an edit replaced. A daily job erases both after 30 days. To replace text, an app has to say which version it read, so it can't overwrite a change made since by another app.
+
+**A project's state is one memory.** Apps are asked to keep a single `project` memory per project, with where it stands and what comes next, and to update it rather than add more. `resume_project` returns it with the decisions about that name, so "carry on with the garden" works in any app. It depends on the app saving that memory, so ask it to when you stop.
 
 ## Security
 
