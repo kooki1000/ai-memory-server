@@ -5,6 +5,7 @@ import { type AppProps, authorize, page } from "./authorize";
 import { allowStorageWrite } from "./limits";
 import { logSecurityEvent } from "./log";
 import { handleMcp } from "./mcp";
+import { purgeExpired } from "./memory";
 import { passwordVersion } from "./password";
 
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
@@ -119,5 +120,9 @@ export default {
     if (insecure(url)) return new Response("Use https", { status: 403 });
     const response = await respond(request, env, ctx);
     return url.protocol === "https:" ? withHsts(response) : response;
+  },
+  /** Runs daily, on the schedule in wrangler.jsonc. */
+  async scheduled(_controller, env) {
+    await purgeExpired(env.DB);
   },
 } satisfies ExportedHandler<Env>;
