@@ -319,3 +319,16 @@ describe("a signed-in app", () => {
     expect(await response.json()).toMatchObject({ error: "invalid_grant" });
   });
 });
+
+describe("transport", () => {
+  it("refuses plain HTTP and tells browsers to keep using HTTPS", async () => {
+    const plain = await call("http://memory.example/mcp", { method: "POST" });
+    expect(plain.status).toBe(403);
+
+    const secure = await call("/");
+    expect(secure.headers.get("Strict-Transport-Security")).toBe("max-age=31536000");
+
+    const local = await call("http://localhost:8787/");
+    expect(local.status).toBe(200);
+  });
+});

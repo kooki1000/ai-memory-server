@@ -51,7 +51,7 @@ Use a long random password from a password manager. Until it is set, nobody can 
 
 `npm run deploy` prints your address. Add it, ending in `/mcp`, as a custom connector in your AI app, then sign in with your password. To update later, pull the new code and run `npm run deploy` again. Your memories and password stay.
 
-To use your own domain, add it in the Cloudflare dashboard under the Worker's **Settings**, **Domains & Routes**. The domain isn't written in the code, so each copy keeps its own.
+To use your own domain, add it in the Cloudflare dashboard under the Worker's **Settings**, **Domains & Routes**. The domain isn't written in the code, so each copy keeps its own. To turn the `workers.dev` address off once your domain works, deploy with `npx wrangler deploy --domain your.domain`.
 
 To deploy from GitHub instead, [connect your copy of the repository](https://developers.cloudflare.com/workers/ci-cd/builds/) to the Worker and set the deploy command to `npm run deploy`. The build's API token needs permission to edit D1.
 
@@ -78,6 +78,7 @@ The tests go through the whole flow an app does, from registering and signing in
 
 ## Security
 
+- The server refuses plain HTTP, except on your own computer.
 - The password must be at least 16 characters. Until one is set, nobody can sign in.
 - Five wrong tries from one address lock it out for 15 minutes, and there is an overall cap of 100 an hour. Someone with many addresses could keep you locked out. Emptying the `attempts` table lifts any lockout. On your computer: `npx wrangler d1 execute DB --local --command "DELETE FROM attempts"`.
 - Without the password, people can still open the sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working.
