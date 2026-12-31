@@ -114,8 +114,16 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
   return results;
 }
 
-/** Returns the memory as it now reads, or null if no memory has that id. The old text isn't kept. */
-export async function updateMemory(db: D1Database, id: string, changes: MemoryChanges): Promise<Memory | null> {
+/**
+ * Returns the memory as it now reads, or null if nothing was changed: no memory
+ * has that id, or it no longer reads as of `readAt`. The old text isn't kept.
+ */
+export async function updateMemory(
+  db: D1Database,
+  id: string,
+  changes: MemoryChanges,
+  readAt?: string,
+): Promise<Memory | null> {
   const fields = {
     content: changes.content,
     type: changes.type,
@@ -125,13 +133,19 @@ export async function updateMemory(db: D1Database, id: string, changes: MemoryCh
   };
   // Column names are the keys above, never anything the caller sent.
   const changed = Object.entries(fields).filter(([, value]) => value !== undefined);
+  const unchangedSince = readAt === undefined ? [] : [readAt];
   return db
     .prepare(
-      `UPDATE memories SET ${changed.map(([column]) => `${column} = ?`).join(", ")} WHERE id = ?
+      `UPDATE memories SET ${changed.map(([column]) => `${column} = ?`).join(", ")}
+       WHERE id = ?${unchangedSince.length > 0 ? " AND updated_at = ?" : ""}
        RETURNING ${COLUMN_NAMES.join(", ")}`,
     )
-    .bind(...changed.map(([, value]) => value), id)
+    .bind(...changed.map(([, value]) => value), id, ...unchangedSince)
     .first<Memory>();
+}
+
+export async function memoryExists(db: D1Database, id: string): Promise<boolean> {
+  return (await db.prepare("SELECT 1 FROM memories WHERE id = ?").bind(id).first()) !== null;
 }
 
 export async function deleteMemory(db: D1Database, id: string): Promise<boolean> {

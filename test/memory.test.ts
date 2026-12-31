@@ -76,6 +76,9 @@ describe("memory store", () => {
     expect(retyped).toMatchObject({ content: "The fence is green", type: "project", about: null, source: "Second App" });
     expect(await contents({ query: "garden" })).toEqual([]);
     expect(await updateMemory(env.DB, "made-up-id", { content: "x" })).toBeNull();
+    // An edit made from an older reading changes nothing.
+    expect(await updateMemory(env.DB, saved.id, { content: "The fence is red" }, saved.updated_at)).toBeNull();
+    expect(await contents({})).toEqual(["The fence is green"]);
   });
 
   it("deletes a memory from the table and the index", async () => {

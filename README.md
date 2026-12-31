@@ -106,7 +106,7 @@ The tests go through the whole flow an app does, from registering and signing in
 
 **The source is recorded by the server.** Each memory notes which app wrote its text, taken from the sign-in, so the model can't get it wrong.
 
-**Editing replaces the text.** No history is kept, which keeps the database small and means replaced text is really gone. Apps are told this, and the tool is marked as destructive so they can ask you first.
+**Editing replaces the text.** No history is kept, which keeps the database small and means replaced text is gone from it (though see Cloudflare's restore under Security). Apps are told this, and the tool is marked as destructive so they can ask you first. To replace text, an app has to say which version it read, so it can't overwrite a change made since by another app.
 
 ## Security
 

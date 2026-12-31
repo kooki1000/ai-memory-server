@@ -288,7 +288,7 @@ describe("a signed-in app", () => {
     const edited = textOf(
       await client.callTool({
         name: "update_memory",
-        arguments: { id: saved.id, content: "The demo garden has eight beds" },
+        arguments: { id: saved.id, content: "The demo garden has eight beds", updated_at: saved.updated_at },
       }),
     );
     expect(edited).toMatchObject({ id: saved.id, content: "The demo garden has eight beds" });
@@ -306,14 +306,24 @@ describe("a signed-in app", () => {
   it("records who wrote the text, and refuses edits that change nothing", async () => {
     const first = await connect((await signInAs("Notebook App")).access_token, "auto");
     const second = await connect((await signInAs("Phone App")).access_token, "auto");
-    const { id } = textOf(await first.callTool({ name: "save_memory", arguments: { content: "Six beds" } }));
+    const { id, updated_at } = textOf(
+      await first.callTool({ name: "save_memory", arguments: { content: "Six beds" } }),
+    );
     const edit = (arguments_: Record<string, unknown>) =>
       second.callTool({ name: "update_memory", arguments: arguments_ });
 
-    expect(textOf(await edit({ id, about: "Garden" })).source).toBe("Notebook App");
-    expect(textOf(await edit({ id, content: "Eight beds" })).source).toBe("Phone App");
+    const moved = textOf(await edit({ id, about: "Garden" }));
+    expect(moved.source).toBe("Notebook App");
 
-    for (const arguments_ of [{ id }, { id, content: "  " }, { id: "made-up-id", content: "x" }]) {
+    // Without saying what was read, or having read an older version, the text stays.
+    expect((await edit({ id, content: "Seven beds" })).isError).toBe(true);
+    const outdated = "2000-01-01T00:00:00.000Z";
+    expect(textOf(await edit({ id, content: "Seven beds", updated_at: outdated })).error).toContain("changed since");
+
+    const edited = textOf(await edit({ id, content: "Eight beds", updated_at: moved.updated_at }));
+    expect(edited.source).toBe("Phone App");
+
+    for (const arguments_ of [{ id }, { id, content: "  ", updated_at }, { id: "made-up-id", about: "x" }]) {
       expect((await edit(arguments_)).isError).toBe(true);
     }
     expect(textOf(await first.callTool({ name: "search_memories", arguments: {} })).memories).toMatchObject([
