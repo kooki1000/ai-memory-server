@@ -360,6 +360,21 @@ describe("a signed-in app", () => {
     await second.close();
   });
 
+  it("asks about old facts until they are confirmed", async () => {
+    const client = await connect((await signInAs()).access_token, "auto");
+    const { id } = textOf(await client.callTool({ name: "save_memory", arguments: { content: "Six beds" } }));
+    const oneYearAgo = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();
+    await env.DB.prepare("UPDATE memories SET updated_at = ? WHERE id = ?").bind(oneYearAgo, id).run();
+    const due = async () =>
+      textOf(await client.callTool({ name: "search_memories", arguments: { stale: true } })).memories;
+
+    expect(await due()).toMatchObject([{ id, stale: true }]);
+    const confirmed = textOf(await client.callTool({ name: "update_memory", arguments: { id, still_true: true } }));
+    expect(confirmed).toMatchObject({ content: "Six beds", source: "Test App" });
+    expect(await due()).toEqual([]);
+    await client.close();
+  });
+
   it("can undo a delete or an edit, until told to erase", async () => {
     const client = await connect((await signInAs()).access_token, "auto");
     const run = async (name: string, arguments_: Record<string, unknown>) =>

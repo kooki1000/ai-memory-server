@@ -127,6 +127,25 @@ describe("memory store", () => {
     expect((await resumeProject(env.DB, "Shed")).state).toEqual([]);
   });
 
+  it("flags memories left unchanged for too long, except chat summaries", async () => {
+    vi.useFakeTimers({ now: new Date("2026-01-01T00:00:00Z") });
+    const old = await saveMemory(env.DB, { content: "Sam works at the library" });
+    vi.advanceTimersByTime(1000);
+    await saveMemory(env.DB, { content: "Sam cycles to work" });
+    await saveMemory(env.DB, { content: "Talked with Sam about work", type: "chat" });
+    vi.advanceTimersByTime(181 * 24 * 60 * 60 * 1000);
+    await saveMemory(env.DB, { content: "Sam now works from home" });
+
+    const flagged = async (options: Parameters<typeof searchMemories>[1]) =>
+      (await searchMemories(env.DB, options)).filter((memory) => memory.stale).map((memory) => memory.content);
+    expect((await flagged({ query: "work" })).sort()).toEqual(["Sam cycles to work", "Sam works at the library"]);
+    expect(await contents({ stale: true })).toEqual(["Sam works at the library", "Sam cycles to work"]);
+
+    await updateMemory(env.DB, old.id, {});
+    expect(await contents({ stale: true, query: "library" })).toEqual([]);
+    vi.useRealTimers();
+  });
+
   it("hides a deleted memory until it is restored", async () => {
     const saved = await saveMemory(env.DB, { content: "temporary secret" });
     expect(await deleteMemory(env.DB, saved.id)).toBe(true);

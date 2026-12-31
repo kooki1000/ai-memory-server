@@ -9,6 +9,8 @@ export interface Memory {
   source: string | null;
   created_at: string;
   updated_at: string;
+  /** Present when it is old enough that the user should be asked if it is still true. */
+  stale?: true;
   /** Only on memories listed as deleted. */
   deleted_at?: string;
 }
@@ -46,11 +48,18 @@ export interface SearchOptions {
   about?: string;
   /** Deleted memories that can still be restored, instead of current ones. */
   deleted?: boolean;
+  /** Only memories due for a check, oldest first. */
+  stale?: boolean;
   limit?: number;
 }
 
 /** How long deleted memories and replaced text can be brought back. */
 export const KEEP_DAYS = 30;
+/** How long a memory can go unchanged and unconfirmed before it is flagged. */
+export const STALE_AFTER_DAYS = 180;
+
+/** Anything changed or confirmed before this moment is due for a check. */
+const staleBefore = () => new Date(Date.now() - STALE_AFTER_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
 const COLUMN_NAMES = ["id", "content", "type", "about", "source", "created_at", "updated_at"];
 const COLUMNS = COLUMN_NAMES.map((name) => `m.${name}`).join(", ");
@@ -119,18 +128,27 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
     where.push("m.about = ? COLLATE NOCASE");
     values.push(options.about.trim());
   }
+  const cutoff = staleBefore();
+  if (options.stale) {
+    // A chat summary records what was said then, so it can't go out of date.
+    where.push("m.type <> 'chat' AND m.updated_at < ?");
+    values.push(cutoff);
+  }
 
   const from = match ? "memories_fts JOIN memories m ON m.rowid = memories_fts.rowid" : "memories m";
   const columns = options.deleted ? `${COLUMNS}, m.deleted_at` : COLUMNS;
   const newest = options.deleted ? "m.deleted_at DESC" : "m.updated_at DESC";
-  const order = match ? "bm25(memories_fts), m.updated_at DESC" : `${newest}, m.rowid DESC`;
+  const byAge = options.stale ? "m.updated_at, m.rowid" : `${newest}, m.rowid DESC`;
+  const order = match ? "bm25(memories_fts), m.updated_at DESC" : byAge;
   values.push(options.limit ?? 10);
 
   const { results } = await db
     .prepare(`SELECT ${columns} FROM ${from} WHERE ${where.join(" AND ")} ORDER BY ${order} LIMIT ?`)
     .bind(...values)
     .all<Memory>();
-  return results;
+  return results.map((memory) =>
+    !options.deleted && memory.type !== "chat" && memory.updated_at < cutoff ? { ...memory, stale: true as const } : memory,
+  );
 }
 
 /** Names that have project or decision memories, most recently touched first. */
