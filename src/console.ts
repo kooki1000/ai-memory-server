@@ -59,32 +59,97 @@ async function signIn(request: Request, env: Env, version: string, form: FormDat
   return seeOther(HOME, cookie);
 }
 
-// Runs in the browser. The page works without it: it hides each Save button until
-// the choice changes, adds a Copy button, and shows times where you are.
+// Runs in the browser. The pages work without it. With it, the console changes in
+// place instead of reloading: it fetches the page the server would have shown and
+// swaps it in. It also saves a choice as soon as it's made, adds a Copy button,
+// and shows times where you are.
 const SCRIPT = `
-document.documentElement.classList.add("js");
-for (const form of document.querySelectorAll("form.access"))
-  form.addEventListener("change", () => form.classList.add("changed"));
-for (const button of document.querySelectorAll("[data-copy]")) {
-  button.hidden = false;
-  button.addEventListener("click", () =>
-    navigator.clipboard.writeText(button.dataset.copy).then(() => { button.textContent = "Copied"; }));
-}
 const format = (options) => new Intl.DateTimeFormat("en-GB", options);
 const clock = format({ hour: "2-digit", minute: "2-digit" });
 const day = format({ day: "numeric", month: "short" });
 const date = format({ day: "numeric", month: "short", year: "numeric" });
-const today = new Date();
-const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
-for (const time of document.querySelectorAll("time[datetime]")) {
-  const at = new Date(time.dateTime);
-  if (time.dataset.date !== undefined) { time.textContent = date.format(at); continue; }
-  const near = at.toDateString() === today.toDateString() ? "today" :
-    at.toDateString() === yesterday.toDateString() ? "yesterday" : null;
-  let text = (near ?? day.format(at)) + ", " + clock.format(at);
-  if (time.dataset.inline === undefined) text = text[0].toUpperCase() + text.slice(1);
-  time.textContent = text;
+
+function localTimes() {
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  for (const time of document.querySelectorAll("time[datetime]")) {
+    const at = new Date(time.dateTime);
+    if (time.dataset.date !== undefined) { time.textContent = date.format(at); continue; }
+    const near = at.toDateString() === today.toDateString() ? "today" :
+      at.toDateString() === yesterday.toDateString() ? "yesterday" : null;
+    let text = (near ?? day.format(at)) + ", " + clock.format(at);
+    if (time.dataset.inline === undefined) text = text[0].toUpperCase() + text.slice(1);
+    time.textContent = text;
+  }
 }
+
+function enhance() {
+  localTimes();
+  for (const button of document.querySelectorAll("[data-copy]")) button.hidden = false;
+  document.querySelector(".dialog [autofocus]")?.focus();
+}
+
+let latest = 0;
+async function show(url, options, history_) {
+  const turn = ++latest;
+  let response, next;
+  try {
+    response = await fetch(url, options);
+    next = new DOMParser().parseFromString(await response.text(), "text/html");
+  } catch {}
+  if (turn !== latest) return;
+  // Signed out, refused or offline: let the browser load whatever comes next.
+  if (!response?.ok || !next?.querySelector(".shell")) {
+    location.assign(options ? location.href : url);
+    return;
+  }
+  const focused = document.activeElement?.id;
+  document.querySelector(".am").replaceWith(next.querySelector(".am"));
+  document.title = next.title;
+  const address = new URL(response.url);
+  address.searchParams.delete("done");
+  if (history_ && address.href !== location.href) history.pushState(null, "", address);
+  enhance();
+  if (focused) document.getElementById(focused)?.focus();
+}
+
+// Only links and forms that stay in the console. Signing in and out load normally.
+const inPlace = (url) => url.origin === location.origin && url.pathname.startsWith("/console/apps");
+
+document.addEventListener("click", (event) => {
+  const copy = event.target.closest("[data-copy]");
+  if (copy) {
+    navigator.clipboard.writeText(copy.dataset.copy).then(() => { copy.textContent = "Copied"; });
+    return;
+  }
+  const link = event.target.closest("a[href]");
+  if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  const url = new URL(link.href);
+  if (!inPlace(url)) return;
+  event.preventDefault();
+  show(url, undefined, true);
+});
+
+document.addEventListener("submit", (event) => {
+  const form = event.target;
+  const url = new URL(form.action);
+  if (form.method !== "post" || !inPlace(url)) return;
+  event.preventDefault();
+  show(url, { method: "POST", body: new URLSearchParams(new FormData(form, event.submitter)) }, true);
+});
+
+document.addEventListener("change", (event) => {
+  if (event.target.closest("form.access")) event.target.form.requestSubmit();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") document.querySelector(".dialog a[href]")?.click();
+});
+
+window.addEventListener("popstate", () => show(location.href, undefined, false));
+
+document.documentElement.classList.add("js");
+enhance();
 `;
 
 // What each page shows before the script rewrites it, or without one.
@@ -136,7 +201,7 @@ function appRow(app: ConnectedApp): string {
   </div></div></td>
   <td><form class="access" method="post" action="/console/apps/access">
     <input type="hidden" name="id" value="${id}">
-    <select class="field" name="access" autocomplete="off" aria-label="Access for ${name}">${option("full", "Read and write")}${option("read", "Read only")}</select>
+    <select class="field" name="access" id="access-${id}" autocomplete="off" aria-label="Access for ${name}">${option("full", "Read and write")}${option("read", "Read only")}</select>
     <button class="btn save">Save</button>
   </form></td>
   <td class="xs soft">${dateTag(app.connectedAt)}</td>
@@ -202,7 +267,7 @@ function connectCards(origin: string, anyApps: boolean): string {
   const everything = anyApps
     ? `<section class="card pad">
     <h2>Disconnect everything</h2>
-    <p>Use this if you think someone else has access. Every app is signed out at once. Your password and memories stay as they are.</p>
+    <p>Use this if you think someone else has access. Every app is signed out at once. Your password and memories stay as they are. If they may know your password, change it too.</p>
     <div class="acts"><a class="btn danger" href="${HOME}?disconnect=all">Disconnect all apps</a></div>
   </section>`
     : "";
@@ -255,7 +320,8 @@ async function appsPage(request: Request, env: Env, oauth: OAuthHelpers): Promis
   const shown = Math.min(Math.max(Math.trunc(Number(url.searchParams.get("show"))) || ACTIVITY_FIRST, ACTIVITY_FIRST), ACTIVITY_MOST);
   const [apps, activity] = await Promise.all([listApps(env.DB, oauth), recentActivity(env.DB, shown + 1)]);
   const dialog = confirmDialog(url.searchParams.get("disconnect") ?? "", apps);
-  const done = DONE[url.searchParams.get("done") ?? ""];
+  const code = url.searchParams.get("done") ?? "";
+  const done = Object.hasOwn(DONE, code) ? DONE[code] : undefined;
   const toast = done ? `<div class="toast" role="status"><span>${done}</span><a class="btn" href="${HOME}">Dismiss</a></div>` : "";
 
   return htmlPage({

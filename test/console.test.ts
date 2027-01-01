@@ -141,6 +141,7 @@ describe("the console's sign-in", () => {
     const policy = response.headers.get("Content-Security-Policy")!;
     expect(policy).toContain(`script-src 'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`);
     expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("connect-src 'self'");
     expect(policy).toContain("frame-ancestors 'none'");
     expect(response.headers.get("Cache-Control")).toBe("no-store");
   });
@@ -243,6 +244,12 @@ describe("connected apps", () => {
     expect((await mcpRequest(phone.access_token)).status).toBe(200);
     expect(await view(cookie)).not.toContain("Notebook App</strong>\n    <div");
     expect(idsOn(await view(cookie))).not.toContain(id);
+  });
+
+  it("shows only its own words after a change", async () => {
+    const cookie = await openConsole();
+    expect(await view(cookie, "/console/apps?done=constructor")).not.toContain('role="status"');
+    expect(await view(cookie, "/console/apps?done=access")).toContain("Access changed.");
   });
 
   it("can disconnect everything, including a sign-in still on its way", async () => {

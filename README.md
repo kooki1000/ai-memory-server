@@ -133,7 +133,7 @@ The tests go through the whole flow an app does, from registering and signing in
 
 **OAuth built in, one password.** AI apps expect OAuth, and [Cloudflare's library](https://github.com/cloudflare/workers-oauth-provider) handles the protocol. There are no user accounts because each copy has one owner.
 
-**The console has no front-end framework.** The Worker writes the pages itself, so there is no build step and no separate API to secure. One small script, allowed by its hash, adds the Copy button and shows times where you are.
+**The console has no front-end framework.** The Worker writes the pages itself, so there is no build step and no separate API to secure. One small script, allowed by its hash, updates the page in place instead of reloading it, and shows times where you are.
 
 **Access is checked on every request.** Read only and disconnect are kept in D1 as well as the sign-in store, which can take a minute to catch up, so a change in the console works at once.
 

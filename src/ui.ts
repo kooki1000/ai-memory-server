@@ -35,7 +35,8 @@ export async function htmlPage({ title, body, status = 200, headers = new Header
   headers.set("Cache-Control", "no-store");
   // No form-action rule: browsers would apply it to the redirect back to the app too.
   const policy = ["default-src 'none'", "style-src 'unsafe-inline'", "font-src 'self'", "base-uri 'none'", "frame-ancestors 'none'"];
-  if (script) policy.push(`script-src 'sha256-${await sha256(script)}'`);
+  // The script may only run as written, and may only talk to this server.
+  if (script) policy.push(`script-src 'sha256-${await sha256(script)}'`, "connect-src 'self'");
   headers.set("Content-Security-Policy", policy.join("; "));
   headers.set("X-Frame-Options", "DENY");
   headers.set("X-Content-Type-Options", "nosniff");

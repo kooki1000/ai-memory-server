@@ -96,7 +96,6 @@ select.field{appearance:none;padding-right:30px;background-image:linear-gradient
 .apps .access{display:flex;align-items:center;gap:8px}
 .apps .access .field{max-width:164px}
 .js .apps .access .save{display:none}
-.js .apps .access.changed .save{display:inline-flex}
 .apps td:last-child,.apps th:last-child{text-align:right}
 .meta{display:none;color:var(--muted);font-size:13px}
 .log td{padding-top:13px;padding-bottom:13px}
