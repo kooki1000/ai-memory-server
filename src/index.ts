@@ -10,7 +10,7 @@ import { handleMcp } from "./mcp";
 import { purgeExpired } from "./memory";
 import { passwordVersion } from "./password";
 import { purgeSessions } from "./session";
-import { FONT_PATH, message, serveFont } from "./ui";
+import { FONT_PATH, ICON_PATH, message, serveFont, serveIcon } from "./ui";
 
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
 
@@ -42,8 +42,9 @@ async function mcp(request: Request, env: Env, ctx: ExecutionContext): Promise<R
 async function site(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
   const oauth = () => (env as Env & { OAUTH_PROVIDER: OAuthHelpers }).OAUTH_PROVIDER;
-  // The pages can't load it from anywhere else.
+  // The pages can't load these from anywhere else.
   if (pathname === FONT_PATH) return serveFont();
+  if (pathname === ICON_PATH) return serveIcon();
   if (isConsolePath(pathname)) return adminConsole(request, env, oauth());
   if (pathname === "/authorize") {
     // Checked before anything is stored or counted, so strangers can't cause either.

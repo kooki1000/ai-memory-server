@@ -16,6 +16,7 @@ import {
   searchMemories,
   updateMemory,
 } from "./memory";
+import { ICON_PATH } from "./ui";
 
 const INSTRUCTIONS = [
   "This is the user's long-term memory, shared across all their AI apps.",
@@ -57,9 +58,10 @@ const READ_ONLY = "This app is connected as read only. The owner can change that
  * `props` is the signed-in AI app. Its name is recorded as the source of the text
  * it writes, and `access` says whether it may write at all.
  */
-function createServer(db: D1Database, props: AppProps, access: Access): McpServer {
+function createServer(db: D1Database, props: AppProps, access: Access, origin: string): McpServer {
   const { app } = props;
-  const server = new McpServer({ name: "ai-memory", version: "0.1.0" }, { instructions: INSTRUCTIONS });
+  const icons = [{ src: `${origin}${ICON_PATH}`, mimeType: "image/png", sizes: ["192x192"] }];
+  const server = new McpServer({ name: "ai-memory", version: "0.1.0", icons }, { instructions: INSTRUCTIONS });
 
   /**
    * Adds a tool. A read-only app is refused any tool that isn't marked as only
@@ -246,5 +248,6 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
 export function handleMcp(request: Request, db: D1Database, props: AppProps, access: Access): Promise<Response> {
   // A fresh, stateless server per request. The body limit comfortably fits the
   // largest memory and stops anything bigger before it is parsed.
-  return createMcpHandler(() => createServer(db, props, access), { maxRequestBodySize: 64 * 1024 }).fetch(request);
+  const { origin } = new URL(request.url);
+  return createMcpHandler(() => createServer(db, props, access, origin), { maxRequestBodySize: 64 * 1024 }).fetch(request);
 }

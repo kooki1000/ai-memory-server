@@ -7,8 +7,8 @@
   // OAuth client metadata (SSRF protection).
   "compatibility_flags": ["global_fetch_strictly_public"],
   "observability": { "enabled": true },
-  // The pages' font is served by the Worker itself.
-  "rules": [{ "type": "Data", "globs": ["**/*.woff2"] }],
+  // The pages' font and icon are served by the Worker itself.
+  "rules": [{ "type": "Data", "globs": ["**/*.woff2", "**/*.png"] }],
   // Once a day, erase what was deleted or replaced over 30 days ago.
   "triggers": { "crons": ["17 3 * * *"] },
   // Preview addresses would open extra doors to the same data.

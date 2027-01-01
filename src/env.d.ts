@@ -1,5 +1,10 @@
-// The font, bundled with the code (see "rules" in wrangler.jsonc).
+// The font and icon, bundled with the code (see "rules" in wrangler.jsonc).
 declare module "*.woff2" {
+  const bytes: ArrayBuffer;
+  export default bytes;
+}
+
+declare module "*.png" {
   const bytes: ArrayBuffer;
   export default bytes;
 }
