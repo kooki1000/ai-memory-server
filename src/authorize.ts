@@ -46,7 +46,7 @@ function consentPage({ details, handle, headers, access = "full", error }: Conse
     ${choice("full", "Read and write", "Search, save, edit and delete memories")}
     ${choice("read", "Read only", "Search memories")}
   </fieldset>
-  <p class="note">${warning}${ownName}</p>
+  <p class="callout">${warning}${ownName}</p>
   ${passwordField(error)}
   <div class="acts">
     <button class="btn primary" name="decision" value="allow">Allow</button>

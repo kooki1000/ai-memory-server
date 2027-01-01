@@ -67,7 +67,15 @@ To deploy from GitHub instead, [connect your copy of the repository](https://dev
 
 ### The console
 
-Open `/console` on your server and sign in with your password. Under **Connected apps** you can:
+Open `/console` on your server and sign in with your password. Under **Memories** you can:
+
+- search what your apps saved, and filter it by type, subject or app
+- edit or delete a memory, and undo it for 30 days
+- see what a memory said before, and put a version back
+- check the ones nothing has changed for six months
+- download everything as one Markdown file
+
+Under **Connected apps** you can:
 
 - see every app that can reach your memory, and when it was last used
 - make one read only, so it can search but not save, edit or delete
@@ -105,6 +113,8 @@ Protect only `/authorize` and `/console`. Apps call the other paths themselves a
 
 ## Export your memories
 
+Press **Export** in [the console](#the-console), or run:
+
 ```sh
 npm ci
 npx wrangler login
@@ -112,7 +122,7 @@ npm run export              # from your server online
 npm run export -- --local   # from the copy on your computer
 ```
 
-This writes every memory that isn't deleted to `memories.md`, grouped by kind, so you can read them or take them elsewhere. The file isn't encrypted and Git ignores it. Delete it when you're done.
+Either way you get every memory that isn't deleted in `memories.md`, grouped by kind, so you can read them or take them elsewhere. The file isn't encrypted, so delete it when you're done. Git ignores the one the command writes.
 
 ## Tests
 
@@ -149,9 +159,9 @@ The tests go through the whole flow an app does, from registering and signing in
 
 - The server refuses plain HTTP, except on your own computer.
 - Access is only ever sent to apps on the allowed list, and every app must use PKCE.
-- Sign-ins, wrong passwords, edits, deletes and console changes are written to the Worker's logs, without passwords or memory text.
+- Sign-ins, wrong passwords, exports, edits, deletes and console changes are written to the Worker's logs, without passwords or memory text.
 - The activity list holds only the app, the action and the time, never search words or memory text, and is erased after 30 days.
-- The console has its own sign-in, which shares the password and lockout with the apps' sign-in page. Without Cloudflare Access, anyone can load it and try passwords, just as they can on that page.
+- The console shows and exports every memory. It has its own sign-in, which shares the password and lockout with the apps' sign-in page. Without Cloudflare Access, anyone can load it and try passwords, just as they can on that page.
 - The password must be at least 16 characters. Until one is set, nobody can sign in.
 - Five wrong tries from one address lock it out for 15 minutes, and there is an overall cap of 100 an hour. Someone with many addresses could keep you locked out. Emptying the `attempts` table lifts any lockout. On your computer: `npx wrangler d1 execute DB --local --command "DELETE FROM attempts"`.
 - Without the password, people can still open the apps' sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working, except that one which signs its token requests, as ChatGPT can, has a daily cap that strangers can use up too.
@@ -165,6 +175,6 @@ The tests go through the whole flow an app does, from registering and signing in
 
 ## Limits
 
-- Export needs a computer with Node, and there is no import.
+- There is no import.
 - Word endings are only understood in English. Languages written without spaces search poorly.
 - The rate limits slow down abuse but can't stop a large flood from using up a day's free quota.

@@ -46,6 +46,8 @@ export interface SearchOptions {
   query?: string;
   type?: MemoryType;
   about?: string;
+  /** Only memories whose text this app wrote. */
+  source?: string;
   /** Deleted memories that can still be restored, instead of current ones. */
   deleted?: boolean;
   /** Kinds to leave out. */
@@ -134,6 +136,10 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
     where.push("m.about = ? COLLATE NOCASE");
     values.push(options.about.trim());
   }
+  if (options.source) {
+    where.push("m.source = ?");
+    values.push(options.source);
+  }
   const cutoff = staleBefore();
   if (options.stale) {
     // A chat summary records what was said then, so it can't go out of date.
@@ -155,6 +161,54 @@ export async function searchMemories(db: D1Database, options: SearchOptions = {}
   return results.map((memory) =>
     !options.deleted && memory.type !== "chat" && memory.updated_at < cutoff ? { ...memory, stale: true as const } : memory,
   );
+}
+
+/** One memory, deleted or not. */
+export async function getMemory(db: D1Database, id: string): Promise<Memory | null> {
+  const memory = await db
+    .prepare(`SELECT ${COLUMNS}, m.deleted_at FROM memories m WHERE m.id = ?`)
+    .bind(id)
+    .first<Memory & { deleted_at: string | null }>();
+  if (!memory) return null;
+  const { deleted_at, ...rest } = memory;
+  if (deleted_at) return { ...rest, deleted_at };
+  return rest.type !== "chat" && rest.updated_at < staleBefore() ? { ...rest, stale: true } : rest;
+}
+
+export async function countMemories(db: D1Database): Promise<{ current: number; stale: number; deleted: number }> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) FILTER (WHERE deleted_at IS NULL) AS current,
+              COUNT(*) FILTER (WHERE deleted_at IS NULL AND type <> 'chat' AND updated_at < ?) AS stale,
+              COUNT(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted
+       FROM memories`,
+    )
+    .bind(staleBefore())
+    .first<{ current: number; stale: number; deleted: number }>();
+  return row!;
+}
+
+/** The names and apps that current memories can be filtered by. */
+export async function filterValues(db: D1Database): Promise<{ abouts: string[]; sources: string[] }> {
+  const distinct = async (column: "about" | "source") => {
+    const { results } = await db
+      .prepare(
+        `SELECT ${column} AS value FROM memories WHERE deleted_at IS NULL AND ${column} IS NOT NULL
+         GROUP BY ${column} ${column === "about" ? "COLLATE NOCASE" : ""} ORDER BY ${column} COLLATE NOCASE LIMIT 200`,
+      )
+      .all<{ value: string }>();
+    return results.map(({ value }) => value);
+  };
+  const [abouts, sources] = await Promise.all([distinct("about"), distinct("source")]);
+  return { abouts, sources };
+}
+
+/** Everything that isn't deleted, for an export. */
+export async function allMemories(db: D1Database): Promise<Memory[]> {
+  const { results } = await db
+    .prepare(`SELECT ${COLUMNS} FROM memories m WHERE m.deleted_at IS NULL ORDER BY m.about COLLATE NOCASE, m.created_at`)
+    .all<Memory>();
+  return results;
 }
 
 /** Names that have project or decision memories, most recently touched first. */
