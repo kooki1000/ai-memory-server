@@ -14,9 +14,9 @@ Your apps get seven tools:
 | `search_memories` | Finds memories by keyword, type or name, or lists old ones to check |
 | `resume_project` | Picks up a project where you left off: its state, next step and decisions |
 | `update_memory` | Corrects or adds to one |
-| `delete_memory` | Deletes one, restorable for 30 days unless you say forever |
+| `delete_memory` | Deletes one. Apps can't read it after that, and you can restore it in the console for 30 days, unless you say forever |
 | `memory_history` | Shows what one said before its edits |
-| `restore_memory` | Undoes a delete or an edit |
+| `restore_memory` | Undoes an edit |
 
 A memory is up to 8,000 characters of text, with an optional type and the name of the person or project it's about. Apps are asked to save chats as short summaries, not transcripts.
 
@@ -169,7 +169,7 @@ The tests go through the whole flow an app does, from registering and signing in
 
 **The source is recorded by the server.** Each memory notes which app wrote its text, taken from the sign-in, so the model can't get it wrong.
 
-**Deletes and edits can be undone for 30 days.** AI apps make mistakes, so a deleted memory is only hidden, and the database keeps what an edit replaced. A daily job erases both after 30 days. To replace text, an app has to say which version it read, so it can't overwrite a change made since by another app.
+**Deletes and edits can be undone for 30 days.** AI apps make mistakes, so a deleted memory is only hidden, and the database keeps what an edit replaced. No app can read a deleted memory or bring it back: you do that in the console. An app can undo an edit. A daily job erases both after 30 days. To replace text, an app has to say which version it read, so it can't overwrite a change made since by another app.
 
 **A project's state is one memory.** Apps are asked to keep a single `project` memory per project, with where it stands and what comes next, and to update it rather than add more. `resume_project` returns it with the decisions about that name, so "carry on with the garden" works in any app. It depends on the app saving that memory, so ask it to when you stop.
 
@@ -188,7 +188,7 @@ The tests go through the whole flow an app does, from registering and signing in
 - The password must be at least 16 characters. Until one is set, nobody can sign in.
 - Five wrong tries from one address lock it out for 15 minutes, and there is an overall cap of 100 an hour. Someone with many addresses could keep you locked out. Emptying the `attempts` table lifts any lockout. On your computer: `npx wrangler d1 execute DB --local --command "DELETE FROM attempts"`.
 - Without the password, people can still open the apps' sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working, except that one which signs its token requests, as ChatGPT can, has a daily cap that strangers can use up too.
-- **Deleting isn't immediate.** Deleted memories and replaced text stay in your database for 30 days, where signed-in apps can still read them. To remove something sensitive now, ask to delete the memory forever, which also erases its earlier versions. Even then, Cloudflare can restore the database to any point in the last 7 days on the free plan ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)).
+- **Deleting isn't erasing.** A deleted memory stays in your database for 30 days, where only the console can read it. Text replaced by an edit also stays 30 days, where signed-in apps can still read it through the memory's history. To remove something sensitive now, ask to delete the memory forever, which also erases its earlier versions. Even then, Cloudflare can restore the database to any point in the last 7 days on the free plan ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)).
 - Changing the password signs every app and the console out.
 - An app stays signed in while you use it and drops off after 30 idle days.
 - The sign-in page shows where access will be sent. Check it before you allow anything.

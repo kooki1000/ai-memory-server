@@ -267,24 +267,60 @@ describe("a signed-in app", () => {
     await client.close();
   });
 
-  it("can undo a delete or an edit, until told to erase", async () => {
+  it("can undo an edit, until told to erase", async () => {
     const client = await connect((await signInAs()).access_token, "auto");
     const run = async (name: string, arguments_: Record<string, unknown>) =>
       textOf(await client.callTool({ name, arguments: arguments_ }));
     const { id, updated_at } = await run("save_memory", { content: "Six beds" });
     await run("update_memory", { id, content: "Eight beds", updated_at });
 
-    expect(await run("delete_memory", { id })).toEqual({ deleted: id, restorable_for_days: 30 });
-    expect((await run("search_memories", { deleted: true })).memories).toMatchObject([{ id }]);
-    expect(await run("restore_memory", { id })).toMatchObject({ content: "Eight beds" });
-
     const { versions } = await run("memory_history", { id });
     expect(versions).toMatchObject([{ content: "Six beds" }]);
     expect(await run("restore_memory", { id, version: versions[0].version })).toMatchObject({ content: "Six beds" });
 
     expect(await run("delete_memory", { id, forever: true })).toEqual({ deleted: id, forever: true });
-    expect((await run("memory_history", { id })).versions).toEqual([]);
-    expect((await run("restore_memory", { id })).error).toBeDefined();
+    expect((await run("memory_history", { id })).error).toBeDefined();
+    await client.close();
+  });
+
+  it("can't read or bring back a deleted memory by any tool", async () => {
+    const client = await connect((await signInAs()).access_token, "auto");
+    const answers: string[] = [];
+    const run = async (name: string, arguments_: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name, arguments: arguments_ });
+      answers.push(JSON.stringify(result));
+      return result;
+    };
+    const saved = textOf(await run("save_memory", { content: "Zucchini bed", type: "project", about: "Garden" }));
+    const { id } = saved;
+    await run("update_memory", { id, content: "Courgette bed", updated_at: saved.updated_at });
+    const [{ version }] = textOf(await run("memory_history", { id })).versions;
+    expect(textOf(await run("delete_memory", { id }))).toEqual({ deleted: id, restorable_for_days: 30, restore_in: "console" });
+    answers.length = 0;
+
+    // An app with an old tool list still asks for deleted memories this way.
+    expect((await run("search_memories", { deleted: true })).isError).toBe(true);
+    expect(textOf(await run("search_memories")).memories).toEqual([]);
+    expect(textOf(await run("search_memories", { query: "courgette zucchini" })).memories).toEqual([]);
+    await run("resume_project");
+    await run("resume_project", { project: "Garden" });
+    for (const [name, args] of [
+      ["memory_history", { id }],
+      ["restore_memory", { id }],
+      ["restore_memory", { id, version }],
+      ["update_memory", { id, still_true: true }],
+    ] as const) {
+      expect((await run(name, args)).isError).toBe(true);
+    }
+    const again = textOf(await run("save_memory", { content: "Courgette bed again", about: "Garden" }));
+    expect(again.similar).toBeUndefined();
+    answers.pop();
+
+    expect(answers.join()).not.toMatch(/Zucchini|Courgette/);
+    const row = await env.DB.prepare("SELECT content, deleted_at FROM memories WHERE id = ?").bind(id).first();
+    expect(row).toEqual({ content: "Courgette bed", deleted_at: expect.any(String) });
+    // Saying it must be gone for good still works.
+    expect(textOf(await run("delete_memory", { id, forever: true }))).toEqual({ deleted: id, forever: true });
     await client.close();
   });
 
