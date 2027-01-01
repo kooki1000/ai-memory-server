@@ -25,6 +25,8 @@ It uses nothing specific to one AI app. Any app that supports remote MCP servers
 You need Node 22.19 or newer.
 
 ```sh
+git clone https://github.com/kooki1000/ai-memory-server.git
+cd ai-memory-server
 npm ci
 cp .dev.vars.example .dev.vars   # then set OWNER_PASSWORD, 16 characters or more
 npm run dev
@@ -44,9 +46,31 @@ Claude's web, desktop and mobile apps can't reach your computer, because [they c
 
 ## Put it online
 
-You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
+Either way it runs on your own Cloudflare account, on the free plan.
+
+### With one click
+
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/kooki1000/ai-memory-server)
+
+You need a free [Cloudflare account](https://dash.cloudflare.com/sign-up) and a GitHub or GitLab account. There's nothing to install.
+
+1. Press the button and sign in. Cloudflare makes your own copy of this repository.
+2. On the setup page:
+   - set `OWNER_PASSWORD` to 16 or more random characters from a password manager
+   - check the deploy command is `npm run deploy`, because that also creates the database tables
+   - if it offers to put Cloudflare Access in front of the whole Worker, leave that off, or your apps can't get in
+3. Deploy. Then open your `workers.dev` address with `/console` on the end and sign in. If that works, you're set up.
+4. [Connect your app](#connect-your-app).
+
+If the build stops at the database step with an authentication error, open [API tokens](https://dash.cloudflare.com/profile/api-tokens), give the build's token **Account**, **D1**, **Edit**, and run the build again.
+
+### From the command line
+
+You need Node 22.19 or newer and a free [Cloudflare account](https://dash.cloudflare.com/sign-up).
 
 ```sh
+git clone https://github.com/kooki1000/ai-memory-server.git
+cd ai-memory-server
 npm ci
 npx wrangler login
 npm run deploy                          # creates the database and key store, then the tables
@@ -57,15 +81,40 @@ On this first deploy, an error about a missing database is printed before it is 
 
 Use a long random password from a password manager. Until it is set, nobody can sign in.
 
-`npm run deploy` prints your address. Add it, ending in `/mcp`, as a custom connector in your AI app, then sign in with your password.
+### Connect your app
+
+Take your server's address (`npm run deploy` prints it, and the Worker's page in the Cloudflare dashboard shows it). Add it, ending in `/mcp`, as a custom connector in your AI app, then sign in with your password. In Claude, that's under **Settings**, **Connectors**.
 
 For ChatGPT, use its website: open **Plugins**, add a custom MCP server with that address and **OAuth**, then install the plugin it creates. Whether ChatGPT can save and delete, or only search, [depends on your plan](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 
-To update later, run `git checkout wrangler.jsonc` (deploying writes your database IDs into it), pull the new code and run `npm run deploy` again. Your memories and password stay, and any database changes are applied before the new code goes live.
+### Update your copy
 
-To use your own domain, deploy with `npm run deploy -- --domain memory.example.com`, and keep adding `--domain` on every update. This also turns the `workers.dev` address off. The domain isn't written in the code, so each copy keeps its own.
+Your memories and password stay, and any database changes are applied before the new code goes live.
 
-To deploy from GitHub instead, [connect your copy of the repository](https://developers.cloudflare.com/workers/ci-cd/builds/) to the Worker, set the deploy command to `npm run deploy` (plus `-- --domain ...` if you use one) and turn off builds for other branches. The build's API token needs permission to edit D1.
+A copy made with the button doesn't follow this repository by itself. To bring it up to date:
+
+```sh
+git clone <your copy's address>
+cd <its folder>
+git fetch https://github.com/kooki1000/ai-memory-server.git main
+git diff HEAD FETCH_HEAD -- wrangler.jsonc   # any new settings to copy over by hand
+git checkout FETCH_HEAD -- . ':(exclude)wrangler.jsonc'
+git commit -m "Update"
+git push                                     # Cloudflare deploys it
+```
+
+This replaces your copy's code but keeps its `wrangler.jsonc`, which holds your database IDs. If you've changed the code yourself, merge by hand instead.
+
+If you deployed from the command line, run `git checkout wrangler.jsonc` (deploying writes your database IDs into it), pull the new code and run `npm run deploy` again.
+
+### Use your own domain
+
+Add `-- --domain memory.example.com` to the deploy command, and keep it there on every update. This also turns the `workers.dev` address off. The domain isn't written in the code, so each copy keeps its own.
+
+- **Button copy:** change the deploy command in the Worker's **Settings**, under **Builds**.
+- **Command line:** `npm run deploy -- --domain memory.example.com`
+
+If you deployed from the command line and would rather deploy from GitHub, [connect your copy of the repository](https://developers.cloudflare.com/workers/ci-cd/builds/) to the Worker, set the deploy command to `npm run deploy` (plus `-- --domain ...` if you use one) and turn off builds for other branches. The build's API token needs permission to edit D1.
 
 ### The console
 
@@ -108,7 +157,7 @@ When you connect an app, it sends you to this page.
 
 Out of the box, only Claude, ChatGPT and programs on your own computer can be given access. Their sign-in addresses are shared by all their users, so only approve a sign-in you just started.
 
-For another app, add the sign-in address it uses (the refusal page shows it):
+For another app, add the sign-in address it uses (the refusal page shows it) as a secret. You can do that in the Worker's **Settings**, under **Variables and Secrets**, or with:
 
 ```sh
 npx wrangler secret put ALLOWED_REDIRECT_URIS  # full addresses, separated by commas
@@ -118,9 +167,11 @@ npx wrangler secret put ALLOWED_REDIRECT_URIS  # full addresses, separated by co
 
 [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) can ask who you are before the password pages even load. It is free for up to 50 users, though Cloudflare asks for payment details, and it needs your own domain.
 
+You don't need it. Without it, your password and the lockout are all that guard the sign-in page and the console, and the console reminds you.
+
 1. In the Cloudflare dashboard, open **Zero Trust** and pick a team name and the free plan.
 2. Under **Access controls**, **Applications**, add a self-hosted application for your domain with the path `authorize`. Add a second public hostname to the same application, with the same domain and the path `console`. Allow only your own email address.
-3. Give the server your team domain (`<team>.cloudflareaccess.com`) and the application's AUD tag:
+3. Give the server your team domain (`<team>.cloudflareaccess.com`) and the application's AUD tag, as secrets (in the dashboard or with these):
 
 ```sh
 npx wrangler secret put ACCESS_TEAM_DOMAIN
@@ -199,3 +250,7 @@ The tests go through the whole flow an app does, from registering and signing in
 - There is no import.
 - Word endings are only understood in English. Languages written without spaces search poorly.
 - The rate limits slow down abuse but can't stop a large flood from using up a day's free quota.
+
+## License
+
+[MIT](LICENSE)

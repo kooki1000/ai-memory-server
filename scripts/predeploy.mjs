@@ -14,7 +14,15 @@ try {
   // --force skips the question, since answering no would let the deploy carry on.
   run(["d1", "migrations", "apply", "DB", "--remote", "--force"], { stdio: "inherit" });
 } catch (error) {
-  const output = run(["d1", "list", "--json"], { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"] });
+  let output;
+  try {
+    output = run(["d1", "list", "--json"], { encoding: "utf8", stdio: ["inherit", "pipe", "inherit"] });
+  } catch {
+    console.error(
+      "\nCouldn't reach your D1 databases. In a Cloudflare build, give its API token the D1 Edit permission and run the build again. On your computer, run `npx wrangler login` first.",
+    );
+    throw error;
+  }
   // A database that exists but couldn't be migrated must stop the deploy.
   if (!database || JSON.parse(output).some(({ name }) => name === database)) throw error;
   console.log("There is no database yet. This first deploy creates it, so the error above is expected.");
