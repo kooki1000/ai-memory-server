@@ -1,5 +1,6 @@
 // The Connected apps page.
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import { usesAccess } from "../access";
 import {
   ACTIVITY_DAYS,
   type Action,
@@ -136,6 +137,12 @@ function connectCards(origin: string, anyApps: boolean): string {
 </div>`;
 }
 
+/** Said only after signing in, so strangers aren't told. */
+const NO_ACCESS = `<section class="card pad">
+  <h2>Your password is the only check</h2>
+  <p>Anyone who finds this address can try passwords here and on the app sign-in page. The lockout slows them down. Cloudflare Access can stop them before they get that far. It needs your own domain, and the README has the steps.</p>
+</section>`;
+
 function confirmDialog(target: string, apps: ConnectedApp[]): string {
   const app = apps.find(({ id }) => id === target);
   if (target !== "all" && !app) return "";
@@ -186,7 +193,8 @@ export async function appsPage(request: Request, env: Env, oauth: OAuthHelpers):
     content: `<div class="head"><div><h1>Connected apps</h1><p>Choose which apps can use your memory, and how much each one can do.</p></div></div>
 ${appsCard(apps)}
 ${activityCard(activity, shown)}
-${connectCards(url.origin, apps.length > 0)}`,
+${connectCards(url.origin, apps.length > 0)}
+${usesAccess(env) ? "" : NO_ACCESS}`,
     dialog: confirmDialog(url.searchParams.get("disconnect") ?? "", apps),
     note: done ? toast(done, HOME) : "",
   });

@@ -131,6 +131,16 @@ describe("the console's sign-in", () => {
 
     const passed = await call("/console", { headers: { "Cf-Access-Jwt-Assertion": await sign() } }, ACCESS_SETTINGS);
     expect(passed.status).toBe(200);
+
+    // The console says when the password is the only check, and only after signing in.
+    const warning = "Your password is the only check";
+    const cookie = await openConsole();
+    expect(await view(cookie)).toContain(warning);
+    expect(await (await call("/console")).text()).not.toContain(warning);
+    const headers = { Cookie: cookie, "Cf-Access-Jwt-Assertion": await sign() };
+    const behind = await (await call("/console/apps", { headers }, ACCESS_SETTINGS)).text();
+    expect(behind).toContain("Connected apps");
+    expect(behind).not.toContain(warning);
     vi.restoreAllMocks();
   });
 
