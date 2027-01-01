@@ -270,7 +270,7 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
   .side .brand{padding:5px 0 14px;border:0}
   .nav{flex-direction:row;gap:4px;margin-top:0}
   .nav svg,.nav .count{display:none}
-  .nav a{width:auto;min-height:44px;padding:0 9px;font-size:14px;white-space:nowrap}
+  .nav a{width:auto;min-height:44px;padding:0 6px;font-size:14px;white-space:nowrap}
   .nav .long{display:none}
   .nav .short{display:inline}
   .foot{position:absolute;top:14px;right:6px;margin:0;padding:0;border:0;background:none;box-shadow:none}
