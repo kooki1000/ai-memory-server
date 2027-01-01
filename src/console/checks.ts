@@ -1,9 +1,9 @@
 // The Save checks page: sort out look-alikes, turn the checks on or off, and see
 // what was refused.
-import { type Checks, type Pair, type Secret, type Side, countPairs, dismissPair, getChecks, listPairs, recordLookalikes, setCheck } from "../checks";
+import { type Checks, type Pair, type Secret, type Side, countPairs, dismissPair, getChecks, keepOne, listPairs, recordLookalikes, setCheck } from "../checks";
 import { ACTIVITY_DAYS, type Activity, recentRefusals } from "../connections";
 import { logSecurityEvent } from "../log";
-import { KEEP_DAYS, countMemories, deleteMemory, undeleteMemory } from "../memory";
+import { KEEP_DAYS, countMemories, undeleteMemory } from "../memory";
 import { escapeHtml } from "../ui";
 import { CHECKS as HOME, MEMORIES, consolePage, dateTag, toast } from "./frame";
 import { seeOther } from "./respond";
@@ -38,7 +38,7 @@ const side = (name: string, { id, content, source, updated_at }: Side) => `<div>
 const pair = ([newer, older]: Pair) => `<div class="pair">
   <div class="two">${side("Newer", newer)}${side("Older", older)}</div>
   <div class="acts">
-    ${button("keep-newer", "Keep the newer one", { keep: newer.id, drop: older.id })}
+    ${button("keep-newer", "Keep the newer one", { keep: newer.id, drop: older.id, keep_at: newer.updated_at, drop_at: older.updated_at })}
     ${button("keep-both", "Keep both", { keep: newer.id, drop: older.id })}
   </div>
 </div>`;
@@ -89,6 +89,7 @@ const DONE: Record<string, string> = {
   undone: "Memory restored.",
   set: "Saved.",
   gone: "That pair is no longer there, so nothing changed.",
+  changed: "One of these has changed since you looked, so nothing was deleted.",
 };
 
 export async function checksPage(url: URL, env: Env): Promise<Response> {
@@ -150,9 +151,15 @@ export async function changeChecks(pathname: string, env: Env, form: FormData): 
     await recordLookalikes(db, keep, [drop]);
     return back("undone");
   }
-  if (!(await dismissPair(db, keep, drop))) return back("gone");
-  if (action === "keep-both") return back("both");
-  if (!(await deleteMemory(db, drop))) return back("gone");
+  if (action === "keep-both") return back((await dismissPair(db, keep, drop)) ? "both" : "gone");
+  const seen = (id: string, field: string) => ({ id, updated_at: String(form.get(field) ?? "") });
+  if (!(await keepOne(db, seen(keep, "keep_at"), seen(drop, "drop_at")))) {
+    // Still listed means both are there, so one of them was edited.
+    // -1 asks SQLite for every pair.
+    const listed = (await listPairs(db, -1)).some((pair) => pair.every(({ id }) => id === keep || id === drop));
+    return back(listed ? "changed" : "gone");
+  }
+  await dismissPair(db, keep, drop);
   logSecurityEvent("memory_deleted", { id: drop, app: "console" });
   return back("newer", { keep, drop });
 }

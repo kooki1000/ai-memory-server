@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
 import { findSecret, looksAlike, setCheck } from "../src/checks";
-import type { MemoryType } from "../src/memory";
+import { type MemoryType, deleteMemory, updateMemory } from "../src/memory";
 import { ORIGIN, call, connect, freshDatabase, signInAs, textOf } from "./app";
 import { TEST_PASSWORD } from "./password";
 
@@ -51,11 +51,26 @@ describe("spotting secrets", () => {
     ["Wifi password is hunter2!", "password"],
     ["password: correcthorse", "password"],
     ["The door PIN is 4821.", "password"],
+    ["DB_PASSWORD=s3cretpass", "password"],
+    ["DB_PASSWORD=correcthorse\nDB_USER=mina", "password"],
+    ['{"password": "correcthorse", "user": "mina"}', "password"],
+    ["**Password:** correcthorse", "password"],
+    ["**Password**: hunter22", "password"],
+    ["postgres://mina:hunter2@db.example/app", "password"],
+    ["CLIENT_SECRET=abc123def456ghi", "api_key"],
+    ["access_token: ya29abc123def456", "api_key"],
+    ["AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCY", "api_key"],
     ["The wifi password at the studio is Lantern42!", "password"],
   ])("catches %s", (text, kind) => expect(findSecret(text)).toBe(kind));
 
   it.each([
     "The password is in the safe.",
+    "Password: stored in 1Password",
+    "Password: changed last week",
+    "Password: managed by Cloudflare",
+    "Password: changed.",
+    "Docs are at https://example.com:8080/@mina",
+    "token_expiry: 3600",
     "The password for the router is on a sticker under it.",
     "Changed the password: done",
     "Keeps every password in a password manager",
@@ -165,7 +180,7 @@ describe("the save checks page", () => {
 
   it("keeps the newer one, and can undo that", async () => {
     const ids = await twoAlike();
-    const response = await post("/console/checks/keep-newer", ids);
+    const response = await post("/console/checks/keep-newer", await seenNow(ids));
     expect((await memories()).map((memory) => memory.deleted_at === null)).toEqual([false, true]);
     expect(await view(response.headers.get("Location")!)).toContain(">Undo</button>");
 
@@ -174,13 +189,39 @@ describe("the save checks page", () => {
     expect(await pairs()).toHaveLength(1);
   });
 
+  const seenNow = async ({ keep, drop }: { keep: string; drop: string }) => {
+    const at = async (id: string) => (await all(`SELECT updated_at FROM memories WHERE id = '${id}'`))[0]!.updated_at!;
+    return { keep, drop, keep_at: await at(keep), drop_at: await at(drop) };
+  };
+
+  it("never deletes both when the newer one has gone meanwhile", async () => {
+    const ids = await twoAlike();
+    const fields = await seenNow(ids);
+    await deleteMemory(env.DB, ids.keep);
+    const response = await post("/console/checks/keep-newer", fields);
+    expect(response.headers.get("Location")).toContain("done=gone");
+    expect((await memories()).find(({ id }) => id === ids.drop)!.deleted_at).toBeNull();
+  });
+
+  it.each(["keep", "drop"] as const)("deletes nothing when the %s side was edited meanwhile", async (side) => {
+    const ids = await twoAlike();
+    const fields = await seenNow(ids);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await updateMemory(env.DB, ids[side], { content: "Broadband contract now ends in July" });
+    const response = await post("/console/checks/keep-newer", fields);
+    expect(response.headers.get("Location")).toContain("done=changed");
+    expect((await memories()).every((memory) => memory.deleted_at === null)).toBe(true);
+    expect(await pairs()).toHaveLength(1);
+  });
+
   it("keeps both, and doesn't ask again", async () => {
     const ids = await twoAlike();
+    const fields = await seenNow(ids);
     await post("/console/checks/keep-both", ids);
     expect(await view()).toContain("Nothing to sort out");
     expect((await memories()).every((memory) => memory.deleted_at === null)).toBe(true);
     // A form sent twice deletes nothing.
-    expect((await post("/console/checks/keep-newer", ids)).headers.get("Location")).toContain("done=gone");
+    expect((await post("/console/checks/keep-newer", fields)).headers.get("Location")).toContain("done=gone");
     expect((await memories())[0]!.deleted_at).toBeNull();
   });
 

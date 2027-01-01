@@ -46,26 +46,43 @@ const KNOWN_KEYS = [
   /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/, // A signed token
 ];
 
-// A label followed by what it labels, such as "password: ..." or "the PIN for the door is ...".
-const LABELLED_PASSWORD =
-  /\b(password|passwd|passcode|pwd|pin)\b(?:\s+code)?(?:\s+(?:for|to|at|of|on)(?:\s+[^\s.:=]+){1,3}?)?\s*(\bis\b|[:=])\s*["'`]?([^\s"'`]+)/gi;
-const LABELLED_KEY = /\b(api[ _-]?key|secret|token)\b\s*(?:\bis\b|[:=])\s*["'`]?([^\s"'`]+)/gi;
+// A label followed by what it labels, such as "password: ...", DB_PASSWORD=...,
+// {"password": "..."} or "the PIN for the door is ...". An underscore counts as a
+// break before the label, and quotes or bold marks may sit around the colon.
+const MARK = "(?:[\"'`]|\\*\\*|__)?";
+const LINK = `${MARK}\\s*(\\bis\\b|[:=])(?:\\*\\*|__)?\\s*["'\`]?([^\\s"'\`]+)`;
+const LABELLED_PASSWORD = new RegExp(
+  `(?<![a-z0-9])(password|passwd|passcode|pwd|pin)(?![a-z0-9])(?:\\s+code)?(?:\\s+(?:for|to|at|of|on)(?:\\s+[^\\s.:=]+){1,3}?)?${LINK}`,
+  "gi",
+);
+const LABELLED_KEY = new RegExp(`(?<![a-z0-9])(?:api[ _-]?key|secret|token)(?:[_-](?:access|key|base|id))*${LINK}`, "gi");
+// A password written into an address, as in postgres://user:password@host.
+const ADDRESS_PASSWORD = /\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s/:@]{0,100}:[^\s/@]{1,100}@/i;
+
+// Nothing more is said after the value, so it isn't the start of a sentence.
+const ENDS_THERE = /^["'`*_]*[ \t]*(?:$|[\r\n,;(){}[\]<|.])/;
+// Words that follow "password:" in a note about a password.
+const NOT_A_PASSWORD = new Set("changed updated reset unchanged required hidden protected redacted stored saved kept managed".split(" "));
 
 /** What kind of secret the text seems to hold. Only common forms are caught. */
 export function findSecret(text: string): Secret | null {
   if (PRIVATE_KEY.test(text)) return "private_key";
   if (KNOWN_KEYS.some((pattern) => pattern.test(text))) return "api_key";
-  const trimmed = (value: string) => value.replace(/[.,;:!?)]+$/, "");
+  if (ADDRESS_PASSWORD.test(text)) return "password";
+  const trimmed = (value: string) => value.replace(/[.,;:!?)}\]>*_]+$/, "");
   for (const [, , raw] of text.matchAll(LABELLED_KEY)) {
     const value = trimmed(raw!);
     if (value.length >= 12 && /\d/.test(value) && /[a-z]/i.test(value)) return "api_key";
   }
-  for (const [, label, link, raw] of text.matchAll(LABELLED_PASSWORD)) {
+  for (const match of text.matchAll(LABELLED_PASSWORD)) {
+    const [whole, label, link, raw] = match;
     const value = trimmed(raw!);
     // "The password is in the safe" is fine. A digit or symbol gives a password
-    // away, and so does writing it straight after a colon.
+    // away, and so does a lone word after a colon.
     if (value.length >= 4 && /[\d!@#$%^&*+]/.test(value)) return "password";
-    if (link!.toLowerCase() !== "is" && label!.toLowerCase() !== "pin" && value.length >= 6) return "password";
+    if (link!.toLowerCase() === "is" || label!.toLowerCase() === "pin") continue;
+    if (value.length < 6 || NOT_A_PASSWORD.has(value.toLowerCase())) continue;
+    if (ENDS_THERE.test(text.slice(match.index + whole.length))) return "password";
   }
   return null;
 }
@@ -159,6 +176,30 @@ export async function listPairs(db: D1Database, limit: number): Promise<Pair[]> 
     const [a, b] = [side("a"), side("b")];
     return a.updated_at >= b.updated_at ? [a, b] : [b, a];
   });
+}
+
+/** A memory as the page showed it. */
+export interface Seen {
+  id: string;
+  updated_at: string;
+}
+
+/**
+ * Deletes `drop`, but only while both are still as the page showed them, so a
+ * page left open can't take the only copy or text it never showed. It is one
+ * statement, so nothing can change between the check and the delete.
+ */
+export async function keepOne(db: D1Database, keep: Seen, drop: Seen): Promise<boolean> {
+  const deleted = await db
+    .prepare(
+      `UPDATE memories SET deleted_at = ?1 WHERE id = ?2 AND updated_at = ?3 AND deleted_at IS NULL
+       AND EXISTS (SELECT 1 FROM memories WHERE id = ?4 AND updated_at = ?5 AND deleted_at IS NULL)
+       AND EXISTS (SELECT 1 FROM lookalikes WHERE (newer_id = ?4 AND older_id = ?2) OR (newer_id = ?2 AND older_id = ?4))
+       RETURNING id`,
+    )
+    .bind(new Date().toISOString(), drop.id, drop.updated_at, keep.id, keep.updated_at)
+    .first();
+  return deleted !== null;
 }
 
 /** Takes a pair off the list, whichever way round it is given. False if it wasn't on it. */
