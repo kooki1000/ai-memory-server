@@ -94,7 +94,7 @@ const DONE: Record<string, string> = {
 
 export async function checksPage(url: URL, env: Env): Promise<Response> {
   const db = env.DB;
-  const [pairs, total, checks, refusals, { current }] = await Promise.all([
+  const [pairs, total, checks, refusals, { current, projects }] = await Promise.all([
     listPairs(db, MOST_PAIRS),
     countPairs(db),
     getChecks(db),
@@ -112,6 +112,7 @@ export async function checksPage(url: URL, env: Env): Promise<Response> {
     title: "Save checks",
     current: HOME,
     memories: current,
+    projects,
     pairs: total,
     content: `<div class="head"><div><h1>Save checks</h1><p>Keep duplicates and secrets out of your memory.</p></div></div>
 <div class="cols lead">

@@ -76,6 +76,7 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
 .nav a:hover{color:var(--ink)}
 .nav a[aria-current=page]{border-color:var(--line);background:var(--surface);color:var(--ink);font-weight:500;box-shadow:var(--lift)}
 .nav .count{margin-left:auto;color:var(--muted);font-size:13px;font-weight:400;font-variant-numeric:tabular-nums}
+.nav .short{display:none}
 .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding:10px 8px 10px 14px;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:var(--lift)}
 .foot div{min-width:0;line-height:1.4}
 .foot strong,.foot span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -193,6 +194,30 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
 .edit .acts{margin:0}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 
+/* Projects */
+.proj{overflow:hidden;border-radius:16px}
+.proj th{border-top:0}
+.proj .c-name{width:23%}.proj .c-stands{width:49%}.proj .c-count{width:13%}.proj .c-when{width:15%}
+.proj td{vertical-align:top}
+.proj tbody tr{position:relative}
+.proj tbody tr:hover td{background:var(--head)}
+.proj time{white-space:nowrap}
+.proj .flag{display:inline-block;margin-top:8px}
+.tag.stale{border-color:var(--orange-line);background:var(--orange-soft);color:var(--orange)}
+.crumb{display:inline-flex;align-items:center;gap:6px;min-height:32px;margin:-8px 0 2px;color:var(--muted);text-decoration:none}
+.crumb:hover{color:var(--ink)}
+.head h1{overflow-wrap:anywhere}
+.state{padding:0 22px 20px;font-size:16px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.callout.inset{margin:0 22px 18px}
+.between{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.items>li{position:relative;padding:14px 22px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.items>li:hover{background:var(--head)}
+.items>li:last-child{border-radius:0 0 16px 16px}
+.items .under{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px;color:var(--muted);font-size:13px}
+.blank{padding:0 22px 20px;color:var(--muted);overflow-wrap:anywhere}
+.phrase{padding:0 22px 20px}
+.phrase .field{display:block;margin-bottom:8px;padding:8px 12px;background:var(--sunk);overflow-wrap:anywhere;user-select:all}
+
 /* Dialog and message */
 .veil{position:fixed;inset:0;z-index:5;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:18vh 16px 16px;background:var(--shade)}
 .dialog{width:100%;max-width:448px;padding:24px;border-radius:18px;background:var(--surface);box-shadow:0 16px 48px rgba(10,10,20,.24)}
@@ -245,7 +270,9 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
   .side .brand{padding:5px 0 14px;border:0}
   .nav{flex-direction:row;gap:4px;margin-top:0}
   .nav svg,.nav .count{display:none}
-  .nav a{width:auto;min-height:44px;font-size:14px}
+  .nav a{width:auto;min-height:44px;padding:0 9px;font-size:14px;white-space:nowrap}
+  .nav .long{display:none}
+  .nav .short{display:inline}
   .foot{position:absolute;top:14px;right:6px;margin:0;padding:0;border:0;background:none;box-shadow:none}
   .foot div{display:none}
   .main{margin:0;padding:22px 16px 40px;border-width:1px 0 0;border-radius:22px 22px 0 0}
@@ -300,6 +327,17 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
   .pair .two{grid-template-columns:minmax(0,1fr);gap:8px}
   .pair .acts>*,.pair .acts .btn{flex:1 1 auto;width:100%}
   .cfoot{padding-left:16px;padding-right:16px}
+  .proj,.proj tbody,.proj tr,.proj td{display:block}
+  .proj tr{border-bottom:1px solid var(--line)}
+  .proj tr:last-child{border-bottom:0}
+  .proj td,.proj td:first-child,.proj td:last-child{padding:14px 16px;border:0}
+  .proj td:first-child{padding-bottom:0}
+  .proj td:first-child+td{padding-top:8px}
+  .proj .meta{margin-top:6px}
+  .proj .xs{display:none}
+  .state,.blank,.phrase{padding-left:16px;padding-right:16px}
+  .callout.inset{margin-left:16px;margin-right:16px}
+  .items>li{padding-left:16px;padding-right:16px}
   .dialog .acts .btn{flex:1 1 auto}
   .gate{padding:28px 16px 32px}
   .gate>.brand{padding-bottom:18px}

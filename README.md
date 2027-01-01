@@ -127,6 +127,17 @@ Open `/console` on your server and sign in with your password. Under **Memories*
 - check the ones nothing has changed for six months
 - download everything as one Markdown file
 
+Under **Projects** you can:
+
+- see every project, with where it stands and when it last changed
+- open one to read its summary, its decisions and what else is saved about it
+- copy the line that picks it up again in any connected app
+- confirm a summary that nothing has changed for six months
+
+![A project in the console: where it stands, its decisions, other memories about it and a line to copy to carry on with it](docs/screenshots/projects.png)
+
+A project appears once an app saves where it stands, or a decision about it. Editing happens under Memories.
+
 Under **Connected apps** you can:
 
 - see every app that can reach your memory, and when it was last used

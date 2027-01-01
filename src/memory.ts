@@ -175,16 +175,19 @@ export async function getMemory(db: D1Database, id: string): Promise<Memory | nu
   return rest.type !== "chat" && rest.updated_at < staleBefore() ? { ...rest, stale: true } : rest;
 }
 
-export async function countMemories(db: D1Database): Promise<{ current: number; stale: number; deleted: number }> {
+export async function countMemories(
+  db: D1Database,
+): Promise<{ current: number; stale: number; deleted: number; projects: number }> {
   const row = await db
     .prepare(
       `SELECT COUNT(*) FILTER (WHERE deleted_at IS NULL) AS current,
               COUNT(*) FILTER (WHERE deleted_at IS NULL AND type <> 'chat' AND updated_at < ?) AS stale,
-              COUNT(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted
+              COUNT(*) FILTER (WHERE deleted_at IS NOT NULL) AS deleted,
+              COUNT(DISTINCT about COLLATE NOCASE) FILTER (WHERE deleted_at IS NULL AND type IN ('project', 'decision')) AS projects
        FROM memories`,
     )
     .bind(staleBefore())
-    .first<{ current: number; stale: number; deleted: number }>();
+    .first<{ current: number; stale: number; deleted: number; projects: number }>();
   return row!;
 }
 
@@ -221,6 +224,56 @@ export async function listProjects(db: D1Database): Promise<{ name: string; upda
        GROUP BY about COLLATE NOCASE ORDER BY updated_at DESC LIMIT 20`,
     )
     .all<{ name: string; updated_at: string }>();
+  return results;
+}
+
+export interface ProjectSummary {
+  name: string;
+  /** How many current memories are about it, of any type. */
+  memories: number;
+  updated_at: string;
+  /** Its newest summary of where it stands, if one is saved. */
+  state: { content: string; stale: boolean } | null;
+}
+
+/**
+ * Every project for the console, most recently changed first. The same names as
+ * `listProjects`, with more about each.
+ */
+export async function projectSummaries(db: D1Database): Promise<ProjectSummary[]> {
+  // One pass: the row placed first for a name is its newest project memory, or
+  // failing that its newest decision. A name with neither isn't a project.
+  const name = "PARTITION BY about COLLATE NOCASE";
+  const { results } = await db
+    .prepare(
+      `SELECT name, type, content, written, memories, updated_at FROM (
+         SELECT about AS name, type, content, updated_at AS written,
+                COUNT(*) OVER (${name}) AS memories,
+                MAX(updated_at) OVER (${name}) AS updated_at,
+                ROW_NUMBER() OVER (${name} ORDER BY CASE type WHEN 'project' THEN 0 WHEN 'decision' THEN 1 ELSE 2 END,
+                                   updated_at DESC, rowid DESC) AS place
+         FROM memories WHERE deleted_at IS NULL AND about IS NOT NULL
+       ) WHERE place = 1 AND type IN ('project', 'decision') ORDER BY updated_at DESC`,
+    )
+    .all<{ name: string; type: MemoryType; content: string; written: string; memories: number; updated_at: string }>();
+  const cutoff = staleBefore();
+  return results.map(({ name, type, content, written, memories, updated_at }) => ({
+    name,
+    memories,
+    updated_at,
+    state: type === "project" ? { content, stale: written < cutoff } : null,
+  }));
+}
+
+/** How many current memories of each type are about a name, and when each type last changed. */
+export async function countAbout(db: D1Database, name: string) {
+  const { results } = await db
+    .prepare(
+      `SELECT type, COUNT(*) AS memories, MAX(updated_at) AS updated_at FROM memories
+       WHERE about = ? COLLATE NOCASE AND deleted_at IS NULL GROUP BY type`,
+    )
+    .bind(name.trim())
+    .all<{ type: MemoryType; memories: number; updated_at: string }>();
   return results;
 }
 

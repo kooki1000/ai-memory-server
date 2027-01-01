@@ -24,16 +24,8 @@ import {
   updateMemory,
 } from "../memory";
 import { escapeHtml } from "../ui";
-import { CHECKS, MEMORIES as HOME, consolePage, dateTag, icon, toast } from "./frame";
+import { CHECKS, MEMORIES as HOME, TYPE_NAMES, consolePage, dateTag, icon, tag, toast } from "./frame";
 import { seeOther } from "./respond";
-
-const TYPE_NAMES: Record<MemoryType, string> = {
-  note: "Note",
-  person: "Person",
-  project: "Project",
-  chat: "Chat",
-  decision: "Decision",
-};
 
 /** The source of text the owner rewrote here. */
 const OWNER_SOURCE = "You";
@@ -96,8 +88,6 @@ function button(action: string, label: string, fields: Record<string, string>, v
     .join("");
   return `<form method="post" action="${HOME}/${action}">${hidden}<button class="${style}">${label}</button></form>`;
 }
-
-const tag = (type: MemoryType) => `<span class="tag ${type}">${TYPE_NAMES[type]}</span>`;
 
 const erasedOn = (deletedAt: string) => dateTag(Date.parse(deletedAt) + KEEP_DAYS * 24 * 60 * 60 * 1000);
 
@@ -406,6 +396,7 @@ ${memory ? panel(memory, view, editing ? editForm(memory, view, open.draft) : re
     title: "Memories",
     current: HOME,
     memories: counts.current,
+    projects: counts.projects,
     pairs,
     content,
     panel: Boolean(memory),
