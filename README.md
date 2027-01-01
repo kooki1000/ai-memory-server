@@ -2,6 +2,10 @@
 
 One memory you can use across your AI apps. It is a remote [MCP](https://modelcontextprotocol.io) server that runs on Cloudflare Workers and keeps what you tell it in your own database.
 
+![The console's Memories page: a list of saved memories with their type, subject and the app that saved each one](docs/screenshots/memories.png)
+
+*The console, showing made-up data.*
+
 Your apps get seven tools:
 
 | Tool | What it does |
@@ -82,15 +86,25 @@ Under **Connected apps** you can:
 - disconnect one app, or all of them
 - see what your apps did in the last 30 days
 
+![Connected apps: Claude, ChatGPT and Claude Code, each with its access level and a Disconnect button, above a list of recent activity](docs/screenshots/connected-apps.png)
+
 Under **Save checks** you can:
 
 - compare memories that look alike, then keep the newer one or both
 - turn off pointing out similar memories, or refusing passwords and API keys
 - see which apps had a save refused, and why
 
+![Save checks: two pairs of look-alike memories side by side, the two switches and a list of refused saves](docs/screenshots/save-checks.png)
+
 You also choose read and write, or read only, when you connect an app. Apps you had connected before the console existed show when they were last used once they next use your memory.
 
 You're signed out after 30 minutes without activity. If you use Cloudflare Access, add the console to it (below), or `/console` answers "Not found".
+
+### Signing an app in
+
+When you connect an app, it sends you to this page.
+
+<img src="docs/screenshots/connect.png" width="640" alt="The sign-in page asking whether to connect Claude, with a choice of read and write or read only, and a password box">
 
 ### Which apps can sign in
 
