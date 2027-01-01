@@ -1,12 +1,16 @@
 import { OAuthError, OAuthProvider, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { originValidationResponse } from "@modelcontextprotocol/server";
 import { passedAccess } from "./access";
-import { type AppProps, authorize, page } from "./authorize";
+import { authorize } from "./authorize";
+import { type AppProps, connectionAccess, purgeActivity } from "./connections";
+import { adminConsole, isConsolePath } from "./console";
 import { allowStorageWrite } from "./limits";
 import { logSecurityEvent } from "./log";
 import { handleMcp } from "./mcp";
 import { purgeExpired } from "./memory";
 import { passwordVersion } from "./password";
+import { purgeSessions } from "./session";
+import { FONT_PATH, message, serveFont } from "./ui";
 
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
 
@@ -21,7 +25,9 @@ async function mcp(request: Request, env: Env, ctx: ExecutionContext): Promise<R
   }
 
   const props = ctx.props as AppProps;
-  if (props.passwordVersion !== (await passwordVersion(env))) {
+  // Null once the password changes, or the app is disconnected in the console.
+  const access = props.passwordVersion === (await passwordVersion(env)) ? await connectionAccess(env.DB, props) : null;
+  if (access === null) {
     return new Response("Sign in again", {
       status: 401,
       headers: {
@@ -29,18 +35,22 @@ async function mcp(request: Request, env: Env, ctx: ExecutionContext): Promise<R
       },
     });
   }
-  return handleMcp(request, env.DB, props.app);
+  return handleMcp(request, env.DB, props, access);
 }
 
-/** Everything that doesn't need a token: the sign-in page, and "Not found" for the rest. */
+/** Everything that doesn't need a token: the sign-in page, the console, and "Not found" for the rest. */
 async function site(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
+  const oauth = () => (env as Env & { OAUTH_PROVIDER: OAuthHelpers }).OAUTH_PROVIDER;
+  // The pages can't load it from anywhere else.
+  if (pathname === FONT_PATH) return serveFont();
+  if (isConsolePath(pathname)) return adminConsole(request, env, oauth());
   if (pathname === "/authorize") {
     // Checked before anything is stored or counted, so strangers can't cause either.
     if (!(await passedAccess(request, env))) {
-      return page("Not allowed", "<p>This sign-in page is protected by Cloudflare Access.</p>", 403);
+      return message("Not allowed", "<p>This sign-in page is protected by Cloudflare Access.</p>", 403);
     }
-    return authorize(request, env, (env as Env & { OAUTH_PROVIDER: OAuthHelpers }).OAUTH_PROVIDER);
+    return authorize(request, env, oauth());
   }
   // Visitors aren't told what runs here.
   return new Response("Not found", { status: 404 });
@@ -85,10 +95,17 @@ function createProvider(origin: string, env: Env): OAuthProvider<Env> {
     // An app stays signed in while it is used, and drops off after 30 idle days.
     refreshTokenTTL: THIRTY_DAYS,
     refreshTokenIdleTTL: THIRTY_DAYS,
-    async tokenExchangeCallback({ props }) {
-      if ((props as AppProps).passwordVersion !== (await passwordVersion(env))) {
+    async tokenExchangeCallback({ props, grantId }) {
+      const current = props as AppProps;
+      if (current.passwordVersion !== (await passwordVersion(env))) {
         throw new OAuthError("invalid_grant", { description: "The password changed. Sign in again." });
       }
+      // Tokens carry the sign-in's id, so the console can change what it may do.
+      const accessTokenProps: AppProps = { ...current, connection: grantId };
+      if ((await connectionAccess(env.DB, accessTokenProps)) === null) {
+        throw new OAuthError("invalid_grant", { description: "This app was disconnected. Connect it again." });
+      }
+      return { accessTokenProps };
     },
   });
 }
@@ -123,6 +140,6 @@ export default {
   },
   /** Runs daily, on the schedule in wrangler.jsonc. */
   async scheduled(_controller, env) {
-    await purgeExpired(env.DB);
+    await Promise.all([purgeExpired(env.DB), purgeActivity(env.DB), purgeSessions(env.DB)]);
   },
 } satisfies ExportedHandler<Env>;

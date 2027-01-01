@@ -1,4 +1,8 @@
+import { clearAttempts, clientAddress, takeAttempt } from "./limits";
+import { logSecurityEvent } from "./log";
+
 export const MIN_PASSWORD_LENGTH = 16;
+const FIFTEEN_MINUTES = 15 * 60;
 
 const sha256 = (text: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
 
@@ -25,4 +29,26 @@ export async function passwordVersion(env: Env): Promise<string | null> {
   if (!password) return null;
   const digest = await sha256(`ai-memory password version\n${password}`);
   return [...new Uint8Array(digest, 0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * One try at the password, counted against the limits that the app sign-in page
+ * and the console share.
+ */
+export async function tryPassword(env: Env, request: Request, attempt: string): Promise<"ok" | "wrong" | "locked"> {
+  // Per address first, so one blocked caller can't use up everyone's allowance.
+  const key = `password:${clientAddress(request)}`;
+  const allowed =
+    (await takeAttempt(env.DB, { key, max: 5, windowSeconds: FIFTEEN_MINUTES })) &&
+    (await takeAttempt(env.DB, { key: "password:all", max: 100, windowSeconds: 60 * 60 }));
+  if (!allowed) {
+    logSecurityEvent("sign_in_locked_out", { address: clientAddress(request) });
+    return "locked";
+  }
+  if (!(await isOwnerPassword(env, attempt))) {
+    logSecurityEvent("wrong_password", { address: clientAddress(request) });
+    return "wrong";
+  }
+  await clearAttempts(env.DB, key);
+  return "ok";
 }

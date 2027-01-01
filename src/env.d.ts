@@ -1,3 +1,9 @@
+// The font, bundled with the code (see "rules" in wrangler.jsonc).
+declare module "*.woff2" {
+  const bytes: ArrayBuffer;
+  export default bytes;
+}
+
 // Secrets aren't listed in wrangler.jsonc, so `wrangler types` can't know about them.
 interface Env {
   OWNER_PASSWORD?: string;
