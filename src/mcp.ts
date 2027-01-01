@@ -11,8 +11,6 @@ import {
   eraseMemory,
   listProjects,
   memoryExists,
-  memoryHistory,
-  restoreVersion,
   resumeProject,
   saveMemory,
   searchMemories,
@@ -39,7 +37,8 @@ interface ToolResult {
 const reply = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 const failure = (error: string): ToolResult => ({ ...reply({ error }), isError: true });
 const NO_SUCH_MEMORY = "No memory has that id.";
-// Apps can't read or bring back what was deleted, so that deleting means something.
+// Apps can't read or bring back what was deleted or replaced, so that removing
+// something means they no longer see it. Only the console can.
 const DELETED_HINT = "If it was deleted, only the owner can restore it, in the console.";
 const HIDDEN = "Apps can't read deleted memories. The owner can see and restore them in the console.";
 const id = z.string().max(100);
@@ -176,7 +175,7 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
     "update_memory",
     {
       title: "Edit a memory",
-      description: `Correct or add to one memory, by the id that search_memories returned. Only what you give is changed. New content replaces the whole text, so include everything still true. The earlier version can be restored for ${KEEP_DAYS} days. Only do this when the user asks, or tells you something that makes the memory out of date, and tell them what you changed.`,
+      description: `Correct or add to one memory, by the id that search_memories returned. Only what you give is changed. New content replaces the whole text, so include everything still true. The owner can put the earlier text back, in the console, for ${KEEP_DAYS} days; apps can't read or restore it. Only do this when the user asks, or tells you something that makes the memory out of date, and tell them what you changed.`,
       inputSchema: z.object({
         id,
         content: content.optional().describe("The new text. Needs updated_at."),
@@ -238,49 +237,6 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
       return reply(
         forever ? { deleted: id, forever: true } : { deleted: id, restorable_for_days: KEEP_DAYS, restore_in: "console" },
       );
-    },
-  );
-
-  register(
-    "memory_history",
-    {
-      title: "See earlier versions",
-      description: `List what one memory said before its edits in the last ${KEEP_DAYS} days, newest first. If more is true, call again with before set to the last version listed.`,
-      inputSchema: z.object({
-        id,
-        before: z.number().int().optional().describe("Only versions older than this version number."),
-      }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
-    },
-    () => "history",
-    async ({ id, before }) =>
-      (await memoryExists(db, id))
-        ? reply(await memoryHistory(db, id, before))
-        : failure(`${NO_SUCH_MEMORY} ${DELETED_HINT}`),
-  );
-
-  register(
-    "restore_memory",
-    {
-      title: "Undo an edit",
-      description:
-        "Put back an earlier version of a memory, from memory_history. Only do this when the user asks. A deleted memory can only be restored by the owner, in the console.",
-      inputSchema: z.object({
-        id,
-        version: z.number().int().describe("The version to put back."),
-      }),
-      annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-    },
-    () => "restored",
-    async ({ id, version }) => {
-      const memory = await restoreVersion(db, id, version);
-      if (!memory) {
-        return failure(
-          (await memoryExists(db, id)) ? "That memory has no such version." : `${NO_SUCH_MEMORY} ${DELETED_HINT}`,
-        );
-      }
-      logSecurityEvent("memory_restored", { id, app });
-      return reply(memory);
     },
   );
 

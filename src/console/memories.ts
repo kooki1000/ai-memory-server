@@ -470,7 +470,7 @@ export async function changeMemory(pathname: string, env: Env, form: FormData, u
   }
   if (action === "restore") {
     const version = form.get("version");
-    const restored = await (version === null ? undeleteMemory(db, id) : restoreVersion(db, id, Number(version), { revive: true }));
+    const restored = await (version === null ? undeleteMemory(db, id) : restoreVersion(db, id, Number(version)));
     if (!restored) return back("gone");
     changed("memory_restored");
     // Putting a version back leaves the memory open, to show how it now reads.
