@@ -3,11 +3,13 @@ import { originValidationResponse } from "@modelcontextprotocol/server";
 import { passedAccess } from "./access";
 import { authorize } from "./authorize";
 import { type AppProps, connectionAccess, purgeActivity } from "./connections";
+import { adminConsole, isConsolePath } from "./console";
 import { allowStorageWrite } from "./limits";
 import { logSecurityEvent } from "./log";
 import { handleMcp } from "./mcp";
 import { purgeExpired } from "./memory";
 import { passwordVersion } from "./password";
+import { purgeSessions } from "./session";
 import { FONT_PATH, message, serveFont } from "./ui";
 
 const THIRTY_DAYS = 30 * 24 * 60 * 60;
@@ -36,12 +38,13 @@ async function mcp(request: Request, env: Env, ctx: ExecutionContext): Promise<R
   return handleMcp(request, env.DB, props, access);
 }
 
-/** Everything that doesn't need a token: the sign-in page, and "Not found" for the rest. */
+/** Everything that doesn't need a token: the sign-in page, the console, and "Not found" for the rest. */
 async function site(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
   const oauth = () => (env as Env & { OAUTH_PROVIDER: OAuthHelpers }).OAUTH_PROVIDER;
   // The pages can't load it from anywhere else.
   if (pathname === FONT_PATH) return serveFont();
+  if (isConsolePath(pathname)) return adminConsole(request, env, oauth());
   if (pathname === "/authorize") {
     // Checked before anything is stored or counted, so strangers can't cause either.
     if (!(await passedAccess(request, env))) {
@@ -137,6 +140,6 @@ export default {
   },
   /** Runs daily, on the schedule in wrangler.jsonc. */
   async scheduled(_controller, env) {
-    await Promise.all([purgeExpired(env.DB), purgeActivity(env.DB)]);
+    await Promise.all([purgeExpired(env.DB), purgeActivity(env.DB), purgeSessions(env.DB)]);
   },
 } satisfies ExportedHandler<Env>;
