@@ -21,6 +21,8 @@ export interface AppProps {
 
 export type Access = "full" | "read";
 
+// No app can restore or read history any more, but entries from when they could
+// stay on the list for 30 days.
 export type Action =
   | "saved"
   | "edited"
