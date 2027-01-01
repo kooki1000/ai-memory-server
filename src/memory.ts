@@ -317,17 +317,25 @@ export async function memoryHistory(
 }
 
 /**
- * Puts an earlier version back, also bringing the memory back if it was deleted.
- * What it replaces becomes a version too, so this can be undone. Null if the
- * memory has no such version.
+ * Puts an earlier version back. What it replaces becomes a version too, so this
+ * can be undone. Null if the memory has no such version.
+ *
+ * A deleted memory is left alone unless `revive` is set, which only the owner's
+ * console does: an app that could bring one back could read it again.
  */
-export async function restoreVersion(db: D1Database, id: string, version: number): Promise<Memory | null> {
+export async function restoreVersion(
+  db: D1Database,
+  id: string,
+  version: number,
+  { revive = false } = {},
+): Promise<Memory | null> {
   return db
     .prepare(
       `UPDATE memories SET (content, type, about, source) =
          (SELECT content, type, about, source FROM memory_history WHERE version = ?1),
          updated_at = ?2, deleted_at = NULL
        WHERE id = ?3 AND EXISTS (SELECT 1 FROM memory_history WHERE version = ?1 AND memory_id = ?3)
+         ${revive ? "" : "AND deleted_at IS NULL"}
        RETURNING ${COLUMN_NAMES.join(", ")}`,
     )
     .bind(version, new Date().toISOString(), id)

@@ -189,6 +189,12 @@ describe("memory store", () => {
     // The restore can be undone too.
     expect((await memoryHistory(env.DB, saved.id)).versions.map((v) => v.content)).toEqual(["Eight beds", "Six beds"]);
 
+    // Only the owner's console can bring a deleted memory back this way.
+    await deleteMemory(env.DB, saved.id);
+    expect(await restoreVersion(env.DB, saved.id, earlier!.version)).toBeNull();
+    expect(await contents({})).toEqual([]);
+    expect(await restoreVersion(env.DB, saved.id, earlier!.version, { revive: true })).toMatchObject({ content: "Six beds" });
+
     const other = await saveMemory(env.DB, { content: "Unrelated" });
     expect(await restoreVersion(env.DB, other.id, earlier!.version)).toBeNull();
     expect(await contents({ query: "unrelated" })).toEqual(["Unrelated"]);

@@ -166,8 +166,10 @@ describe("the memories page", () => {
     expect(await view(`/console/memories?id=${id}`)).toContain("Earlier versions");
 
     const [{ version }] = (await versionsOf(id)) as [{ version: number }];
+    // The owner can do this to a deleted memory too, which apps can't.
+    await post("/console/memories/delete", { id });
     await post("/console/memories/restore", { id, version: String(version) });
-    expect((await stored(id))!.content).toBe("Six beds");
+    expect(await stored(id)).toMatchObject({ content: "Six beds", deleted_at: null });
   });
 
   it("pages through every earlier version", async () => {

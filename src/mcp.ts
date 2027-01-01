@@ -16,7 +16,6 @@ import {
   resumeProject,
   saveMemory,
   searchMemories,
-  undeleteMemory,
   updateMemory,
 } from "./memory";
 
@@ -40,6 +39,9 @@ interface ToolResult {
 const reply = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 const failure = (error: string): ToolResult => ({ ...reply({ error }), isError: true });
 const NO_SUCH_MEMORY = "No memory has that id.";
+// Apps can't read or bring back what was deleted, so that deleting means something.
+const DELETED_HINT = "If it was deleted, only the owner can restore it, in the console.";
+const HIDDEN = "Apps can't read deleted memories. The owner can see and restore them in the console.";
 const id = z.string().max(100);
 
 const content = z.string().trim().min(1).max(8000);
@@ -130,14 +132,12 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
       title: "Search memories",
       description:
         "Find saved memories by keyword, best matches first. Leave out the query to list the newest ones. Matching is by words, not meaning, so try synonyms if nothing turns up.",
-      inputSchema: z.object({
+      // Loose, so that an app with an old tool list asking for deleted memories
+      // is told no, rather than handed current ones as if they were deleted.
+      inputSchema: z.looseObject({
         query: z.string().max(500).optional().describe("Words to look for."),
         type: z.enum(MEMORY_TYPES).optional().describe("Only this kind of memory."),
         about: z.string().max(200).optional().describe("Only memories about this exact name (ignores case)."),
-        deleted: z
-          .boolean()
-          .optional()
-          .describe(`List deleted memories that can still be restored, from the last ${KEEP_DAYS} days.`),
         stale: z
           .boolean()
           .optional()
@@ -147,7 +147,8 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     () => "searched",
-    async (options) => reply({ memories: await searchMemories(db, options) }),
+    async ({ query, type, about, stale, limit, ...others }) =>
+      others.deleted ? failure(HIDDEN) : reply({ memories: await searchMemories(db, { query, type, about, stale, limit }) }),
   );
 
   register(
@@ -211,7 +212,7 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
         return failure(
           (await memoryExists(db, id))
             ? "It changed since you read it. Search again, then redo your edit on the current text."
-            : `${NO_SUCH_MEMORY} If it was deleted, restore it first.`,
+            : `${NO_SUCH_MEMORY} ${DELETED_HINT}`,
         );
       }
       logSecurityEvent("memory_updated", { id, app });
@@ -223,7 +224,7 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
     "delete_memory",
     {
       title: "Delete a memory",
-      description: `Delete one memory, by the id that search_memories returned. It can be restored for ${KEEP_DAYS} days. With forever, it and its earlier versions are erased at once and can't be brought back. Only do this when the user asks, or to remove a copy you just saved of something already there. Only use forever when they say it must be gone for good.`,
+      description: `Delete one memory, by the id that search_memories returned. After that no app can read it, and only the owner can restore it, in the console, for ${KEEP_DAYS} days. With forever, it and its earlier versions are erased at once and can't be brought back. Only do this when the user asks, or to remove a copy you just saved of something already there. Only use forever when they say it must be gone for good.`,
       inputSchema: z.object({
         id,
         forever: z.boolean().optional().describe("Erase it now, with no way to restore it."),
@@ -234,7 +235,9 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
     async ({ id, forever }) => {
       if (!(await (forever ? eraseMemory : deleteMemory)(db, id))) return failure(NO_SUCH_MEMORY);
       logSecurityEvent(forever ? "memory_erased" : "memory_deleted", { id, app });
-      return reply(forever ? { deleted: id, forever: true } : { deleted: id, restorable_for_days: KEEP_DAYS });
+      return reply(
+        forever ? { deleted: id, forever: true } : { deleted: id, restorable_for_days: KEEP_DAYS, restore_in: "console" },
+      );
     },
   );
 
@@ -250,27 +253,30 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     () => "history",
-    async ({ id, before }) => reply(await memoryHistory(db, id, before)),
+    async ({ id, before }) =>
+      (await memoryExists(db, id))
+        ? reply(await memoryHistory(db, id, before))
+        : failure(`${NO_SUCH_MEMORY} ${DELETED_HINT}`),
   );
 
   register(
     "restore_memory",
     {
-      title: "Undo a delete or an edit",
+      title: "Undo an edit",
       description:
-        "With only the id, bring back a deleted memory (find it with search_memories and deleted). With a version from memory_history, put that earlier version back. Only do this when the user asks.",
+        "Put back an earlier version of a memory, from memory_history. Only do this when the user asks. A deleted memory can only be restored by the owner, in the console.",
       inputSchema: z.object({
         id,
-        version: z.number().int().optional().describe("The version to put back."),
+        version: z.number().int().describe("The version to put back."),
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     () => "restored",
     async ({ id, version }) => {
-      const memory = await (version === undefined ? undeleteMemory(db, id) : restoreVersion(db, id, version));
+      const memory = await restoreVersion(db, id, version);
       if (!memory) {
         return failure(
-          version === undefined ? "No deleted memory has that id." : "That memory has no such version.",
+          (await memoryExists(db, id)) ? "That memory has no such version." : `${NO_SUCH_MEMORY} ${DELETED_HINT}`,
         );
       }
       logSecurityEvent("memory_restored", { id, app });

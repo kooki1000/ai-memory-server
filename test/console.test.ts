@@ -181,7 +181,7 @@ describe("connected apps", () => {
       ["save_memory", { content: "Seven beds" }],
       ["update_memory", { id: saved.id, still_true: true }],
       ["delete_memory", { id: saved.id, forever: true }],
-      ["restore_memory", { id: saved.id }],
+      ["restore_memory", { id: saved.id, version: 1 }],
     ] as const) {
       const refused = await notebook.run(tool, args);
       expect(refused.isError).toBe(true);
@@ -290,9 +290,9 @@ describe("recent activity", () => {
     await notebook.run("resume_project", { project: "Garden" });
     await notebook.run("update_memory", { id, content: "Courgette", updated_at });
     await notebook.run("update_memory", { id, still_true: true });
-    await notebook.run("memory_history", { id });
+    const [{ version }] = textOf(await notebook.run("memory_history", { id })).versions;
+    await notebook.run("restore_memory", { id, version });
     await notebook.run("delete_memory", { id });
-    await notebook.run("restore_memory", { id });
     await notebook.run("delete_memory", { id, forever: true });
     // A call that does nothing isn't listed.
     await notebook.run("delete_memory", { id });
@@ -305,8 +305,8 @@ describe("recent activity", () => {
       "edited",
       "confirmed",
       "history",
-      "deleted",
       "restored",
+      "deleted",
       "erased",
     ]);
     expect(Object.keys(rows[0]!).sort()).toEqual(["action", "app", "at", "id"]);

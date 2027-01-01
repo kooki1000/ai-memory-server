@@ -133,7 +133,7 @@ const HEADS: Record<Tab, string> = {
 const HINTS: Record<Tab, string> = {
   current: "",
   stale: `<p class="hint">Nothing has changed these for six months. Keep what is still true, and fix or delete the rest.</p>`,
-  deleted: `<p class="hint">Erased ${KEEP_DAYS} days after you delete them. Until then you can restore them, and connected apps can still read them.</p>`,
+  deleted: `<p class="hint">Erased ${KEEP_DAYS} days after you delete them. Until then only you can see and restore them, here. Connected apps can't read them.</p>`,
 };
 
 const EMPTY: Record<Tab, [string, string]> = {
@@ -470,7 +470,7 @@ export async function changeMemory(pathname: string, env: Env, form: FormData, u
   }
   if (action === "restore") {
     const version = form.get("version");
-    const restored = await (version === null ? undeleteMemory(db, id) : restoreVersion(db, id, Number(version)));
+    const restored = await (version === null ? undeleteMemory(db, id) : restoreVersion(db, id, Number(version), { revive: true }));
     if (!restored) return back("gone");
     changed("memory_restored");
     // Putting a version back leaves the memory open, to show how it now reads.
