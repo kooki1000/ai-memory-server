@@ -4,6 +4,13 @@
   "private": true,
   "description": "A remote MCP server that keeps one memory across your AI apps, on Cloudflare's free plan.",
   "type": "module",
+  "cloudflare": {
+    "bindings": {
+      "DB": { "description": "Where your memories are stored." },
+      "OAUTH_KV": { "description": "Where app sign-ins are kept." },
+      "OWNER_PASSWORD": { "description": "The password you'll sign in with: 16 or more random characters from a password manager." }
+    }
+  },
   "engines": {
     "node": ">=22.19.0"
   },
