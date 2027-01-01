@@ -4,70 +4,56 @@ import {
   type ConsentDescription,
   type OAuthHelpers,
 } from "@cloudflare/workers-oauth-provider";
-import { allowStorageWrite, clearAttempts, clientAddress, takeAttempt } from "./limits";
+import { type Access, type AppProps, OWNER, toAccess } from "./connections";
+import { allowStorageWrite, clientAddress } from "./limits";
 import { logSecurityEvent } from "./log";
-import { MIN_PASSWORD_LENGTH, isOwnerPassword, ownerPassword, passwordVersion } from "./password";
+import { MIN_PASSWORD_LENGTH, ownerPassword, passwordVersion, tryPassword } from "./password";
 import { allowedRedirect } from "./redirects";
+import { WRONG_PASSWORD, card, escapeHtml, message, passwordField, tooMany } from "./ui";
 
-/** What a signed-in app's tokens carry. */
-export interface AppProps {
-  app: string;
-  passwordVersion: string;
+interface Consent {
+  details: ConsentDescription;
+  handle: string;
+  headers?: Headers;
+  /** What was chosen on the last try. */
+  access?: Access;
+  error?: string;
 }
 
-const FIFTEEN_MINUTES = 15 * 60;
-
-const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-
-/** `body` is HTML: escape anything that came from outside before putting it in. */
-export function page(title: string, body: string, status = 200, headers = new Headers()): Response {
-  headers.set("Content-Type", "text/html; charset=utf-8");
-  headers.set("Cache-Control", "no-store");
-  // No form-action rule: browsers would apply it to the redirect back to the app too.
-  headers.set(
-    "Content-Security-Policy",
-    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
-  );
-  headers.set("X-Frame-Options", "DENY");
-  headers.set("Referrer-Policy", "same-origin");
-  const html = `<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(title)}</title>
-<style>
-  :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.5; }
-  body { max-width: 26rem; margin: 3rem auto; padding: 0 1rem; }
-  input { box-sizing: border-box; width: 100%; padding: 0.5rem; font: inherit; }
-  button { padding: 0.5rem 1.25rem; margin-right: 0.5rem; font: inherit; }
-  strong { overflow-wrap: anywhere; }
-</style>
-<h1>${escapeHtml(title)}</h1>
-${body}
-</html>`;
-  return new Response(html, { status, headers });
-}
-
-function consentPage(details: ConsentDescription, handle: string, headers: Headers): Response {
-  const publisher = details.clientDomain
-    ? `Published by <strong>${escapeHtml(details.clientDomain)}</strong>.`
-    : "The app chose this name itself, so it isn't verified.";
+function consentPage({ details, handle, headers, access = "full", error }: Consent): Promise<Response> {
+  const publisher = details.clientDomain ? escapeHtml(details.clientDomain) : "Not verified";
+  const ownName = details.clientDomain ? "" : " The app chose its own name.";
   // Someone else can start a sign-in and send you the link, so say when not to allow it.
   const warning = details.redirectIsLoopback
-    ? "<p><strong>This gives access to a program on your computer.</strong> Continue only if you just started signing in from it.</p>"
-    : "<p><strong>Continue only if you just started this sign-in from your app.</strong></p>";
-  return page(
+    ? "This gives access to a program on your computer. Continue only if you just started signing in from it."
+    : "Continue only if you just started this sign-in from your app.";
+  const choice = (value: Access, name: string, can: string) =>
+    `<label class="pick"><input type="radio" name="access" value="${value}"${access === value ? " checked" : ""}><span>${name}<span>${can}</span></span></label>`;
+  return card(
     `Connect ${details.clientName}?`,
-    `<p>It will be able to read, add, change and delete your memories.</p>
-<p>${publisher} Access is sent to <strong>${escapeHtml(details.redirectHost)}</strong>.</p>
-${warning}
+    `<div>
+  <h1>Connect ${escapeHtml(details.clientName)}?</h1>
+  <p class="muted">It wants to use your memories.</p>
+</div>
+<dl class="facts">
+  <dt>Published by</dt><dd>${publisher}</dd>
+  <dt>Access sent to</dt><dd>${escapeHtml(details.redirectHost)}</dd>
+</dl>
 <form method="post">
   <input type="hidden" name="handle" value="${escapeHtml(handle)}">
-  <p><label>Your password<br><input type="password" name="password" autocomplete="current-password" autofocus></label></p>
-  <button name="decision" value="allow">Allow</button>
-  <button name="decision" value="deny">Deny</button>
+  <fieldset>
+    <legend>What it can do</legend>
+    ${choice("full", "Read and write", "Search, save, edit and delete memories")}
+    ${choice("read", "Read only", "Search memories")}
+  </fieldset>
+  <p class="note">${warning}${ownName}</p>
+  ${passwordField(error)}
+  <div class="acts">
+    <button class="btn primary" name="decision" value="allow">Allow</button>
+    <button class="btn" name="decision" value="deny" formnovalidate>Deny</button>
+  </div>
 </form>`,
-    200,
+    error ? 401 : 200,
     headers,
   );
 }
@@ -77,18 +63,19 @@ const redirect = (location: string, headers = new Headers()) => {
   return new Response(null, { status: 302, headers });
 };
 
-const tooMany = () => page("Too many attempts", "<p>Wait a while, then try again.</p>", 429);
-
-function unknownApp(redirectUri: string): Response {
+function unknownApp(redirectUri: string): Promise<Response> {
   logSecurityEvent("redirect_refused", { redirectUri: redirectUri.slice(0, 300) });
-  return page(
+  return message(
     "App not allowed",
-    `<p>This server only gives access to apps it knows, and this one would send it to
-<strong>${escapeHtml(redirectUri)}</strong>.</p>
+    `<p>This server only gives access to apps it knows, and this one would send it to:</p>
+<p class="box mono">${escapeHtml(redirectUri)}</p>
 <p>If that is an app you trust, add the address to the <code>ALLOWED_REDIRECT_URIS</code> secret.</p>`,
     403,
   );
 }
+
+const failed = (reason: string, status = 400) =>
+  message("Sign-in failed", `<p>${reason}</p>\n<p class="muted">Nothing was shared. Start again from your app.</p>`, status);
 
 async function showConsent(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
   // Each view stores a little state.
@@ -98,11 +85,11 @@ async function showConsent(request: Request, env: Env, oauth: OAuthHelpers): Pro
   if (!allowedRedirect(env, authRequest.redirectUri)) return unknownApp(authRequest.redirectUri);
   // PKCE ties the sign-in to the app that started it. Require it from every app.
   if (!authRequest.codeChallenge || authRequest.codeChallengeMethod !== "S256") {
-    return page("Sign-in failed", "<p>This app's sign-in is missing a required protection (PKCE).</p>", 400);
+    return failed("This app's sign-in is missing a required protection (PKCE).");
   }
   const details = await oauth.describeConsent(authRequest);
   const consent = await oauth.beginConsent(authRequest);
-  return consentPage(details, consent.handle, consent.headers);
+  return consentPage({ details, handle: consent.handle, headers: consent.headers });
 }
 
 async function submitConsent(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
@@ -110,7 +97,7 @@ async function submitConsent(request: Request, env: Env, oauth: OAuthHelpers): P
   // lock you out. Refuse it before anything is counted.
   const origin = request.headers.get("Origin");
   if (origin && origin !== new URL(request.url).origin) {
-    return page("Sign-in failed", "<p>Start again from your app.</p>", 403);
+    return failed("The form was sent from another website.", 403);
   }
 
   // A body that isn't a form reads as empty, which ends in a refusal.
@@ -122,47 +109,43 @@ async function submitConsent(request: Request, env: Env, oauth: OAuthHelpers): P
     return redirect(denied.redirectTo, denied.headers);
   }
 
-  // Per address first, so one blocked caller can't use up everyone's allowance.
-  const key = `password:${clientAddress(request)}`;
-  const allowed =
-    (await takeAttempt(env.DB, { key, max: 5, windowSeconds: FIFTEEN_MINUTES })) &&
-    (await takeAttempt(env.DB, { key: "password:all", max: 100, windowSeconds: 60 * 60 }));
-  if (!allowed) {
-    logSecurityEvent("sign_in_locked_out", { address: clientAddress(request) });
-    return tooMany();
-  }
-
+  const access = toAccess(form.get("access"));
   const version = await passwordVersion(env);
-  if (!version || !(await isOwnerPassword(env, String(form.get("password") ?? "")))) {
-    logSecurityEvent("wrong_password", { address: clientAddress(request) });
-    const { search } = new URL(request.url);
-    return page("Wrong password", `<p><a href="${escapeHtml(search)}">Try again</a></p>`, 401);
+  const result = await tryPassword(env, request, String(form.get("password") ?? ""));
+  if (result === "locked") return tooMany();
+  if (result === "wrong" || !version) {
+    // Show the same form again. The sign-in it belongs to is still waiting.
+    const authRequest = await oauth.parseAuthRequest(new Request(request.url));
+    const details = await oauth.describeConsent(authRequest);
+    return consentPage({ details, handle, access, error: WRONG_PASSWORD });
   }
-  await clearAttempts(env.DB, key);
 
   const approved = await oauth.approveConsent(request, handle);
   if (!allowedRedirect(env, approved.request.redirectUri)) return unknownApp(approved.request.redirectUri);
   const { clientName } = await oauth.describeConsent(approved.request);
-  const props: AppProps = { app: clientName.slice(0, 100), passwordVersion: version };
+  const app = clientName.slice(0, 100);
+  const connectedAt = Date.now();
+  const props: AppProps = { app, passwordVersion: version, access, connectedAt };
   const { redirectTo } = await oauth.completeAuthorization({
     request: approved.request,
-    userId: "owner",
-    metadata: { app: props.app },
+    userId: OWNER,
+    metadata: { app, access, connectedAt },
     scope: approved.request.scope,
     props,
   });
-  logSecurityEvent("signed_in", { app: props.app, address: clientAddress(request) });
+  logSecurityEvent("signed_in", { app, access, address: clientAddress(request) });
   return redirect(redirectTo, approved.headers);
 }
 
+export const notSetUp = () =>
+  message(
+    "Not set up yet",
+    `<p>Set the <code>OWNER_PASSWORD</code> secret to at least ${MIN_PASSWORD_LENGTH} characters, then try again.</p>`,
+    503,
+  );
+
 export async function authorize(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
-  if (!ownerPassword(env)) {
-    return page(
-      "Not set up yet",
-      `<p>Set the <code>OWNER_PASSWORD</code> secret to at least ${MIN_PASSWORD_LENGTH} characters, then try again.</p>`,
-      503,
-    );
-  }
+  if (!ownerPassword(env)) return notSetUp();
   try {
     if (request.method === "GET") return await showConsent(request, env, oauth);
     if (request.method === "POST") return await submitConsent(request, env, oauth);
@@ -175,10 +158,10 @@ export async function authorize(request: Request, env: Env, oauth: OAuthHelpers)
         : unknownApp(error.redirectTo.split("?")[0] ?? "");
     }
     if (error instanceof AuthorizationError) {
-      return page("Sign-in failed", `<p>${escapeHtml(error.description)} Start again from your app.</p>`, 400);
+      return failed(escapeHtml(error.description));
     }
     if (error instanceof CimdFetchError) {
-      return page("Sign-in failed", "<p>This app could not be verified.</p>", 400);
+      return failed("This app could not be verified.");
     }
     throw error;
   }
