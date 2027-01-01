@@ -4,6 +4,7 @@
 // with a change. So anything that takes access away is also written to D1, which
 // every request reads.
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import type { Secret } from "./checks";
 import { logSecurityEvent } from "./log";
 
 /** What a signed-in app's tokens carry. */
@@ -20,7 +21,17 @@ export interface AppProps {
 
 export type Access = "full" | "read";
 
-export type Action = "saved" | "edited" | "confirmed" | "deleted" | "erased" | "restored" | "searched" | "resumed" | "history";
+export type Action =
+  | "saved"
+  | "edited"
+  | "confirmed"
+  | "deleted"
+  | "erased"
+  | "restored"
+  | "searched"
+  | "resumed"
+  | "history"
+  | `refused_${Secret}`;
 
 export interface ConnectedApp {
   id: string;
@@ -171,6 +182,16 @@ export async function disconnectAll(db: D1Database, oauth: OAuthHelpers): Promis
     .bind(DISCONNECTED_ALL, String(Date.now()))
     .run();
   for (const grant of await allGrants(oauth)) await oauth.revokeGrant(grant.id, OWNER);
+}
+
+/** Saves that were turned down, newest first. Only the reason was kept. */
+export async function recentRefusals(db: D1Database, limit: number): Promise<Activity[]> {
+  const since = new Date(Date.now() - ACTIVITY_DAYS * DAY).toISOString();
+  const { results } = await db
+    .prepare("SELECT app, action, at FROM activity WHERE at > ? AND action GLOB 'refused_*' ORDER BY at DESC, id DESC LIMIT ?")
+    .bind(since, limit)
+    .all<Activity>();
+  return results;
 }
 
 /** Erases old activity, and marks for sign-ins that have long since expired. */

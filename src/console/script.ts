@@ -1,6 +1,6 @@
 // Runs in the browser. The pages work without it. With it, the console changes in
 // place instead of reloading: it fetches the page the server would have shown and
-// swaps it in. It also saves or filters as soon as a choice is made, adds a Copy
+// swaps it in. It also saves or filters as soon as a choice is made or a switch is flipped, adds a Copy
 // button, and shows times where you are.
 
 export const SCRIPT = `
@@ -133,7 +133,7 @@ document.addEventListener("submit", (event) => {
 });
 
 document.addEventListener("change", (event) => {
-  if (event.target.matches("select") && event.target.closest("form.access, form.bar")) event.target.form.requestSubmit();
+  if (event.target.matches("select, .switch") && event.target.closest("form.access, form.bar, form.toggle")) event.target.form.requestSubmit();
 });
 
 let pause;

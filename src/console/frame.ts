@@ -4,6 +4,7 @@ import { SCRIPT } from "./script";
 
 export const MEMORIES = "/console/memories";
 export const APPS = "/console/apps";
+export const CHECKS = "/console/checks";
 
 // What a page shows before the script rewrites it, or without one.
 const utcDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
@@ -27,6 +28,7 @@ export const icon = (path: string, size = 20, view = size) =>
 
 const LIST = "M3 4.5h12M3 9h12M3 13.5h7";
 const PLUG = "M6.5 2.5v3M11.5 2.5v3M4.5 5.5h9v3a4.5 4.5 0 0 1-9 0zM9 13v2.5";
+const SHIELD = "M9 2.2l5.5 2v4.3c0 3.3-2.2 5.9-5.5 7.3-3.3-1.4-5.5-4-5.5-7.3V4.2zM6.6 8.9l1.7 1.7 3.1-3.3";
 const SIGN_OUT = "M7 3H3.5v12H7M11.5 5.5L15 9l-3.5 3.5M15 9H7";
 
 /** A message after a change. `action` is HTML, shown before Dismiss. */
@@ -36,9 +38,11 @@ export const toast = (text: string, back: string, action = "") =>
 interface Frame {
   url: URL;
   title: string;
-  current: typeof MEMORIES | typeof APPS;
+  current: typeof MEMORIES | typeof APPS | typeof CHECKS;
   /** How many memories there are now. */
   memories: number;
+  /** How many look-alike pairs are waiting. */
+  pairs: number;
   /** HTML for the main area. */
   content: string;
   /** HTML laid over the page, which blocks what is behind it. */
@@ -49,7 +53,7 @@ interface Frame {
   status?: number;
 }
 
-export function consolePage({ url, title, current, memories, content, dialog = "", note = "", panel, status }: Frame) {
+export function consolePage({ url, title, current, memories, pairs, content, dialog = "", note = "", panel, status }: Frame) {
   const link = (href: string, path: string, name: string) =>
     `<a href="${href}"${href === current ? ' aria-current="page"' : ""}>${icon(path, 18)} ${name}</a>`;
   return htmlPage({
@@ -62,6 +66,7 @@ export function consolePage({ url, title, current, memories, content, dialog = "
   <nav class="nav" aria-label="Console">
     ${link(MEMORIES, LIST, `Memories <span class="count">${memories}</span>`)}
     ${link(APPS, PLUG, "Connected apps")}
+    ${link(CHECKS, SHIELD, `Save checks${pairs > 0 ? ` <span class="count">${pairs}</span>` : ""}`)}
   </nav>
   <div class="foot">
     <div><strong>Owner</strong><span>${escapeHtml(url.host)}</span></div>

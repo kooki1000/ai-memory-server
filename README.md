@@ -82,6 +82,12 @@ Under **Connected apps** you can:
 - disconnect one app, or all of them
 - see what your apps did in the last 30 days
 
+Under **Save checks** you can:
+
+- compare memories that look alike, then keep the newer one or both
+- turn off pointing out similar memories, or refusing passwords and API keys
+- see which apps had a save refused, and why
+
 You also choose read and write, or read only, when you connect an app. Apps you had connected before the console existed show when they were last used once they next use your memory.
 
 You're signed out after 30 minutes without activity. If you use Cloudflare Access, add the console to it (below), or `/console` answers "Not found".
@@ -153,6 +159,8 @@ The tests go through the whole flow an app does, from registering and signing in
 
 **A project's state is one memory.** Apps are asked to keep a single `project` memory per project, with where it stands and what comes next, and to update it rather than add more. `resume_project` returns it with the decisions about that name, so "carry on with the garden" works in any app. It depends on the app saving that memory, so ask it to when you stop.
 
+**Saves are checked, not blocked for being similar.** A memory that looks like one already there is still saved, and the app is shown the others so it can merge them. So nothing is lost if the app ignores it. Alike means sharing many of the same words, which needs no extra service. It misses rewordings, and only memories saved since this check arrived are compared.
+
 **Old facts are flagged, not removed.** A memory that hasn't been changed or confirmed in 180 days comes back marked `stale`, and apps are asked to check it with you before relying on it. You can also ask an app to go through the old ones. Chat summaries are left alone, since they record what was said at the time.
 
 ## Security
@@ -160,6 +168,7 @@ The tests go through the whole flow an app does, from registering and signing in
 - The server refuses plain HTTP, except on your own computer.
 - Access is only ever sent to apps on the allowed list, and every app must use PKCE.
 - Sign-ins, wrong passwords, exports, edits, deletes and console changes are written to the Worker's logs, without passwords or memory text.
+- A save that looks like it holds a password or API key is refused, and only the reason is kept. It catches common formats and labels such as "password:", so don't rely on it. What you type in the console isn't checked.
 - The activity list holds only the app, the action and the time, never search words or memory text, and is erased after 30 days.
 - The console shows and exports every memory. It has its own sign-in, which shares the password and lockout with the apps' sign-in page. Without Cloudflare Access, anyone can load it and try passwords, just as they can on that page.
 - The password must be at least 16 characters. Until one is set, nobody can sign in.
