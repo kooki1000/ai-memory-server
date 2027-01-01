@@ -1,5 +1,6 @@
 import { McpServer, type ToolAnnotations, createMcpHandler } from "@modelcontextprotocol/server";
 import * as z from "zod";
+import { findSecret, findSimilar, getChecks, recordLookalikes } from "./checks";
 import { type Access, type Action, type AppProps, recordUse } from "./connections";
 import { logSecurityEvent } from "./log";
 import {
@@ -44,6 +45,11 @@ const id = z.string().max(100);
 const content = z.string().trim().min(1).max(8000);
 const about = z.string().trim().max(200);
 
+const REFUSED =
+  "Not saved: it looks like it holds a password or a key, and secrets don't belong in memory. Leave the secret out. The owner can turn this check off in the console.";
+const SIMILAR =
+  "Saved, but these look similar. If one already says the same thing, update it with anything new and then delete the one just saved.";
+
 const READ_ONLY = "This app is connected as read only. The owner can change that in the console, at /console.";
 
 /**
@@ -73,6 +79,15 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
     server.registerTool(name, config, callback as never);
   }
 
+  /** Turns down text that holds a secret, keeping only the reason. */
+  async function refuseSecrets(...texts: (string | undefined)[]): Promise<ToolResult | null> {
+    const secret = findSecret(texts.filter(Boolean).join("\n"));
+    if (!secret || !(await getChecks(db)).secrets) return null;
+    logSecurityEvent("save_refused", { app, reason: secret });
+    await recordUse(db, props, `refused_${secret}`);
+    return failure(REFUSED);
+  }
+
   register(
     "save_memory",
     {
@@ -87,7 +102,26 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
     () => "saved",
-    async ({ content, type, about }) => reply(await saveMemory(db, { content, type, about, source: app })),
+    async ({ content, type, about }) => {
+      const refused = await refuseSecrets(content, about);
+      if (refused) return refused;
+      const memory = await saveMemory(db, { content, type, about, source: app });
+      // It is saved by now, so a failed check mustn't look like a failed save.
+      try {
+        if (!(await getChecks(db)).similar) return reply(memory);
+        const similar = await findSimilar(db, memory);
+        if (similar.length === 0) return reply(memory);
+        await recordLookalikes(db, memory.id, similar.map(({ id }) => id));
+        return reply({
+          ...memory,
+          note: SIMILAR,
+          similar: similar.map(({ id, content, type, about, updated_at }) => ({ id, content, type, about, updated_at })),
+        });
+      } catch {
+        logSecurityEvent("similar_check_failed", { id: memory.id, app });
+        return reply(memory);
+      }
+    },
   );
 
   register(
@@ -168,6 +202,8 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
       if (changes.content !== undefined && updated_at === undefined) {
         return failure("To replace the content, also give the memory's updated_at from search_memories.");
       }
+      const refused = await refuseSecrets(changes.content, changes.about);
+      if (refused) return refused;
       // The source names whoever wrote the text, so it only moves when the text does.
       const source = changes.content === undefined ? undefined : app;
       const memory = await updateMemory(db, id, { ...changes, source }, updated_at);
@@ -187,7 +223,7 @@ function createServer(db: D1Database, props: AppProps, access: Access): McpServe
     "delete_memory",
     {
       title: "Delete a memory",
-      description: `Delete one memory, by the id that search_memories returned. It can be restored for ${KEEP_DAYS} days. With forever, it and its earlier versions are erased at once and can't be brought back. Only do this when the user asks, and only use forever when they say it must be gone for good.`,
+      description: `Delete one memory, by the id that search_memories returned. It can be restored for ${KEEP_DAYS} days. With forever, it and its earlier versions are erased at once and can't be brought back. Only do this when the user asks, or to remove a copy you just saved of something already there. Only use forever when they say it must be gone for good.`,
       inputSchema: z.object({
         id,
         forever: z.boolean().optional().describe("Erase it now, with no way to restore it."),

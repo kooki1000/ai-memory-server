@@ -64,6 +64,7 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
 .brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:500;letter-spacing:-.015em;color:var(--ink)}
 .tile{display:flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;border:1px solid var(--line);border-radius:10px;background:var(--sunk);color:var(--muted)}
 .tile.orange{border-color:transparent;background:var(--orange-soft);color:var(--orange)}
+.tile.purple{border-color:transparent;background:var(--purple-soft);color:var(--purple)}
 .tile.red{border-color:transparent;background:var(--danger-soft);color:var(--danger)}
 
 /* Console frame */
@@ -114,6 +115,21 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
 .log td{padding-top:13px;padding-bottom:13px}
 .cols{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
 .cols>*{min-width:0}
+.cols.lead{grid-template-columns:minmax(0,1fr) 348px}
+.stack{display:grid;gap:16px}
+.rows>li{padding:16px 22px;border-top:1px solid var(--line)}
+.rows p{margin-top:2px;color:var(--muted);font-size:13px}
+.toggle{display:flex;justify-content:space-between;align-items:flex-start;gap:20px}
+.switch{appearance:none;position:relative;flex:none;width:40px;height:24px;margin:0;border:1px solid var(--field);border-radius:12px;background:var(--surface);cursor:pointer}
+.switch::before{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--field)}
+.switch:checked{background:var(--accent);border-color:var(--accent)}
+.switch:checked::before{left:19px;background:var(--on-accent)}
+.pair{padding:20px 22px;border-top:1px solid var(--line)}
+.pair .two>div{padding:14px 16px;border-radius:8px;background:var(--sunk);overflow-wrap:anywhere}
+.pair .muted{margin-bottom:4px;font-size:13px}
+.pair .acts{margin-top:14px}
+.plain{color:inherit;text-decoration:none}
+.plain:hover{text-decoration:underline}
 .steps{display:grid;gap:18px;margin-top:18px;counter-reset:s}
 .steps>li{position:relative;padding-left:36px;counter-increment:s}
 .steps>li::before{content:counter(s);position:absolute;left:0;top:-1px;width:24px;height:24px;border-radius:50%;background:var(--sunk);color:var(--muted);font-size:13px;font-weight:600;line-height:24px;text-align:center}
@@ -121,7 +137,9 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
 .addr .field{display:flex;align-items:center;min-width:0;background:var(--sunk);user-select:all}
 
 /* Memories */
-.nudge{display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;padding:18px 22px;border-top:1px solid var(--line)}
+.nudge{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border-top:1px solid var(--line)}
+.nudge>div{display:flex;flex-wrap:wrap;align-items:center;gap:12px 14px;padding:18px 22px}
+.nudge>div+div{border-left:1px solid var(--line)}
 .nudge .say{flex:1 1 190px}
 .nudge .say>span{display:block;color:var(--muted);font-size:13px}
 .split{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
@@ -217,6 +235,7 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
   .main{padding:24px 20px 32px}
   .side{flex-basis:224px;padding:20px 14px 14px}
   .has-panel .split{grid-template-columns:minmax(0,1fr) 360px}
+  .cols.lead{grid-template-columns:minmax(0,1fr) 300px}
   .apps .c-app{width:30%}.apps .c-access{width:28%}.apps .c-date{width:13%}.apps .c-used{width:13%}.apps .c-off{width:16%}
 }
 /* Phones and tablets */
@@ -237,7 +256,9 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
   .grid thead{display:none}
   .meta{display:block}
   .search svg{top:14px}
-  .nudge{padding:16px}
+  .nudge{grid-auto-flow:row}
+  .nudge>div{padding:16px}
+  .nudge>div+div{border-left:0;border-top:1px solid var(--line)}
   .tabs{gap:20px;padding:2px 16px 0}
   .bar,.has-panel .bar{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr);gap:8px;padding:16px}
   .bar .search,.bar .nojs{grid-column:1/-1}
@@ -274,7 +295,10 @@ textarea.field{min-height:176px;padding:10px 12px;line-height:1.6;resize:vertica
   .log td:nth-child(2){grid-row:2}
   .chead{padding:16px 16px 14px}
   .pad{padding:16px}
-  .cols{grid-template-columns:minmax(0,1fr)}
+  .cols,.cols.lead{grid-template-columns:minmax(0,1fr)}
+  .rows>li,.pair{padding-left:16px;padding-right:16px}
+  .pair .two{grid-template-columns:minmax(0,1fr);gap:8px}
+  .pair .acts>*,.pair .acts .btn{flex:1 1 auto;width:100%}
   .cfoot{padding-left:16px;padding-right:16px}
   .dialog .acts .btn{flex:1 1 auto}
   .gate{padding:28px 16px 32px}

@@ -12,6 +12,7 @@ import {
   setAccess,
   toAccess,
 } from "../connections";
+import { countPairs } from "../checks";
 import { logSecurityEvent } from "../log";
 import { countMemories } from "../memory";
 import { escapeHtml } from "../ui";
@@ -28,6 +29,9 @@ const DID: Record<Action, string> = {
   searched: "Searched memories",
   resumed: "Looked up a project",
   history: "Read earlier versions",
+  refused_api_key: "Tried to save an API key, refused",
+  refused_password: "Tried to save a password, refused",
+  refused_private_key: "Tried to save a private key, refused",
 };
 
 const WEB = "M10 17a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM3 10h14M10 3c4 4.3 4 9.7 0 14M10 3c-4 4.3-4 9.7 0 14";
@@ -164,10 +168,11 @@ const DONE: Record<string, string> = {
 export async function appsPage(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
   const url = new URL(request.url);
   const shown = Math.min(Math.max(Math.trunc(Number(url.searchParams.get("show"))) || ACTIVITY_FIRST, ACTIVITY_FIRST), ACTIVITY_MOST);
-  const [apps, activity, { current }] = await Promise.all([
+  const [apps, activity, { current }, pairs] = await Promise.all([
     listApps(env.DB, oauth),
     recentActivity(env.DB, shown + 1),
     countMemories(env.DB),
+    countPairs(env.DB),
   ]);
   const code = url.searchParams.get("done") ?? "";
   const done = Object.hasOwn(DONE, code) ? DONE[code] : undefined;
@@ -177,6 +182,7 @@ export async function appsPage(request: Request, env: Env, oauth: OAuthHelpers):
     title: "Connected apps",
     current: HOME,
     memories: current,
+    pairs,
     content: `<div class="head"><div><h1>Connected apps</h1><p>Choose which apps can use your memory, and how much each one can do.</p></div></div>
 ${appsCard(apps)}
 ${activityCard(activity, shown)}

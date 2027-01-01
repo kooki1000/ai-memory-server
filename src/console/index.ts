@@ -9,7 +9,8 @@ import { ownerPassword, passwordVersion, tryPassword } from "../password";
 import { endSession, hasSession, startSession } from "../session";
 import { WRONG_PASSWORD, card, message, passwordField, tooMany } from "../ui";
 import { appsPage, changeApps } from "./apps";
-import { APPS, MEMORIES } from "./frame";
+import { changeChecks, checksPage } from "./checks";
+import { APPS, CHECKS, MEMORIES } from "./frame";
 import { changeMemory, exportMemories, memoriesPage } from "./memories";
 import { seeOther } from "./respond";
 
@@ -64,7 +65,9 @@ export async function adminConsole(request: Request, env: Env, oauth: OAuthHelpe
     if (pathname === "/console/sign-out") return seeOther("/console", await endSession(env.DB, request));
     if (!(await hasSession(env.DB, request, version))) return seeOther("/console");
     const changed =
-      (await changeApps(pathname, env, oauth, form)) ?? (await changeMemory(pathname, env, form, url));
+      (await changeApps(pathname, env, oauth, form)) ??
+      (await changeMemory(pathname, env, form, url)) ??
+      (await changeChecks(pathname, env, form));
     return changed ?? notFound();
   }
 
@@ -78,5 +81,6 @@ export async function adminConsole(request: Request, env: Env, oauth: OAuthHelpe
   if (pathname === MEMORIES) return memoriesPage(url, env);
   if (pathname === `${MEMORIES}/export`) return exportMemories(env);
   if (pathname === APPS) return appsPage(request, env, oauth);
+  if (pathname === CHECKS) return checksPage(url, env);
   return notFound();
 }

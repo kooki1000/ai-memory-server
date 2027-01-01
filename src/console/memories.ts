@@ -2,6 +2,7 @@
 //
 // Everything about what is on screen is in the address, such as the search and the
 // memory that is open, so Back and reloading work.
+import { countPairs } from "../checks";
 import { logSecurityEvent } from "../log";
 import { toMarkdown } from "../markdown";
 import {
@@ -23,7 +24,7 @@ import {
   updateMemory,
 } from "../memory";
 import { escapeHtml } from "../ui";
-import { MEMORIES as HOME, consolePage, dateTag, icon, toast } from "./frame";
+import { CHECKS, MEMORIES as HOME, consolePage, dateTag, icon, toast } from "./frame";
 import { seeOther } from "./respond";
 
 const TYPE_NAMES: Record<MemoryType, string> = {
@@ -44,6 +45,7 @@ const SEARCH = "M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.5 10.5L14 14";
 const CLOSE = "M3.5 3.5l9 9M12.5 3.5l-9 9";
 const DOWNLOAD = "M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13.5h10";
 const CLOCK = "M9 15.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM9 5.3V9l2.4 1.5";
+const COPIES = "M6.5 6.5h8.5v8.5H6.5zM11.5 6.5V3H3v8.5h3.5";
 
 type Tab = "current" | "stale" | "deleted";
 
@@ -327,11 +329,12 @@ async function render(url: URL, env: Env, view: View, open: Open, done?: string)
     // One extra shows whether there are more.
     limit: view.show + 1,
   };
-  const [found, counts, values, memory] = await Promise.all([
+  const [found, counts, values, memory, pairs] = await Promise.all([
     searchMemories(db, options),
     countMemories(db),
     filterValues(db),
     open.id ? getMemory(db, open.id) : null,
+    countPairs(db),
   ]);
   const editing = Boolean(memory && !memory.deleted_at && open.edit);
   const history =
@@ -350,15 +353,29 @@ async function render(url: URL, env: Env, view: View, open: Open, done?: string)
       `<a id="tab-${tab}" href="${address({ ...view, tab, show: PAGE })}"${tab === view.tab ? ' aria-current="true"' : ""}>${name}<span class="count">${count}</span></a>`,
   );
 
+  const waiting = (tile: string, path: string, title: string, why: string, href: string, action: string) => `<div>
+    <span class="tile ${tile}">${icon(path, 18)}</span>
+    <p class="say"><strong>${title}</strong><span>${why}</span></p>
+    <a class="btn primary" href="${href}">${action}</a>
+  </div>`;
+  const stale = counts.stale > 0
+    ? waiting(
+        "orange",
+        CLOCK,
+        `${counts.stale} old ${counts.stale === 1 ? "memory" : "memories"} to check`,
+        "Not changed for six months",
+        address({ ...view, tab: "stale" }),
+        `Check ${counts.stale === 1 ? "it" : "them"}`,
+      )
+    : "";
+  const alike = pairs > 0
+    ? waiting("purple", COPIES, `${pairs} look-alike ${pairs === 1 ? "pair" : "pairs"}`, "They may say the same thing twice", CHECKS, "Compare")
+    : "";
   const nudge =
-    view.tab === "current" && !memory && !filtered(view) && counts.stale > 0
+    view.tab === "current" && !memory && !filtered(view) && (stale || alike)
       ? `<section class="card">
   <div class="chead"><h2>Needs a look</h2><p>A quick check keeps what your apps know correct.</p></div>
-  <div class="nudge">
-    <span class="tile orange">${icon(CLOCK, 18)}</span>
-    <p class="say"><strong>${counts.stale} old ${counts.stale === 1 ? "memory" : "memories"} to check</strong><span>Not changed for six months</span></p>
-    <a class="btn primary" href="${address({ ...view, tab: "stale" })}">Check ${counts.stale === 1 ? "it" : "them"}</a>
-  </div>
+  <div class="nudge">${stale}${alike}</div>
 </section>`
       : "";
 
@@ -389,6 +406,7 @@ ${memory ? panel(memory, view, editing ? editForm(memory, view, open.draft) : re
     title: "Memories",
     current: HOME,
     memories: counts.current,
+    pairs,
     content,
     panel: Boolean(memory),
     dialog: memory?.deleted_at && open.erase ? eraseDialog(memory, view) : "",
