@@ -65,6 +65,19 @@ To use your own domain, deploy with `npm run deploy -- --domain memory.example.c
 
 To deploy from GitHub instead, [connect your copy of the repository](https://developers.cloudflare.com/workers/ci-cd/builds/) to the Worker, set the deploy command to `npm run deploy` (plus `-- --domain ...` if you use one) and turn off builds for other branches. The build's API token needs permission to edit D1.
 
+### The console
+
+Open `/console` on your server and sign in with your password. Under **Connected apps** you can:
+
+- see every app that can reach your memory, and when it was last used
+- make one read only, so it can search but not save, edit or delete
+- disconnect one app, or all of them
+- see what your apps did in the last 30 days
+
+You also choose read and write, or read only, when you connect an app. Apps you had connected before the console existed show when they were last used once they next use your memory.
+
+You're signed out after 30 minutes without activity. If you use Cloudflare Access, add the console to it (below), or `/console` answers "Not found".
+
 ### Which apps can sign in
 
 Out of the box, only Claude, ChatGPT and programs on your own computer can be given access. Their sign-in addresses are shared by all their users, so only approve a sign-in you just started.
@@ -77,10 +90,10 @@ npx wrangler secret put ALLOWED_REDIRECT_URIS  # full addresses, separated by co
 
 ### Optional: a second check with Cloudflare Access
 
-[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) can ask who you are before the password page even loads. It is free for up to 50 users, though Cloudflare asks for payment details, and it needs your own domain.
+[Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) can ask who you are before the password pages even load. It is free for up to 50 users, though Cloudflare asks for payment details, and it needs your own domain.
 
 1. In the Cloudflare dashboard, open **Zero Trust** and pick a team name and the free plan.
-2. Under **Access controls**, **Applications**, add a self-hosted application for your domain with the path `authorize`. Allow only your own email address.
+2. Under **Access controls**, **Applications**, add a self-hosted application for your domain with the path `authorize`. Add a second public hostname to the same application, with the same domain and the path `console`. Allow only your own email address.
 3. Give the server your team domain (`<team>.cloudflareaccess.com`) and the application's AUD tag:
 
 ```sh
@@ -88,7 +101,7 @@ npx wrangler secret put ACCESS_TEAM_DOMAIN
 npx wrangler secret put ACCESS_AUD
 ```
 
-Protect only `/authorize`. Apps call the other paths themselves and can't pass an Access login. The server checks Access's signature itself, so the page stays closed on any address Access doesn't cover.
+Protect only `/authorize` and `/console`. Apps call the other paths themselves and can't pass an Access login. The server checks Access's signature itself, so both stay closed on any address Access doesn't cover. Keep them in one application, because the server accepts only one AUD tag.
 
 ## Export your memories
 
@@ -120,6 +133,10 @@ The tests go through the whole flow an app does, from registering and signing in
 
 **OAuth built in, one password.** AI apps expect OAuth, and [Cloudflare's library](https://github.com/cloudflare/workers-oauth-provider) handles the protocol. There are no user accounts because each copy has one owner.
 
+**The console has no front-end framework.** The Worker writes the pages itself, so there is no build step and no separate API to secure. One small script, allowed by its hash, adds the Copy button and shows times where you are.
+
+**Access is checked on every request.** Read only and disconnect are kept in D1 as well as the sign-in store, which can take a minute to catch up, so a change in the console works at once.
+
 **The source is recorded by the server.** Each memory notes which app wrote its text, taken from the sign-in, so the model can't get it wrong.
 
 **Deletes and edits can be undone for 30 days.** AI apps make mistakes, so a deleted memory is only hidden, and the database keeps what an edit replaced. A daily job erases both after 30 days. To replace text, an app has to say which version it read, so it can't overwrite a change made since by another app.
@@ -132,14 +149,17 @@ The tests go through the whole flow an app does, from registering and signing in
 
 - The server refuses plain HTTP, except on your own computer.
 - Access is only ever sent to apps on the allowed list, and every app must use PKCE.
-- Sign-ins, wrong passwords, edits and deletes are written to the Worker's logs, without passwords or memory text.
+- Sign-ins, wrong passwords, edits, deletes and console changes are written to the Worker's logs, without passwords or memory text.
+- The activity list holds only the app, the action and the time, never search words or memory text, and is erased after 30 days.
+- The console has its own sign-in, which shares the password and lockout with the apps' sign-in page. Without Cloudflare Access, anyone can load it and try passwords, just as they can on that page.
 - The password must be at least 16 characters. Until one is set, nobody can sign in.
 - Five wrong tries from one address lock it out for 15 minutes, and there is an overall cap of 100 an hour. Someone with many addresses could keep you locked out. Emptying the `attempts` table lifts any lockout. On your computer: `npx wrangler d1 execute DB --local --command "DELETE FROM attempts"`.
-- Without the password, people can still open the sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working, except that one which signs its token requests, as ChatGPT can, has a daily cap that strangers can use up too.
+- Without the password, people can still open the apps' sign-in page or register an app, and both store something. These are capped at 40 a day per address and 200 overall, to protect the free quota. Someone could use that up and stop new apps connecting for a day. Apps already connected keep working, except that one which signs its token requests, as ChatGPT can, has a daily cap that strangers can use up too.
 - **Deleting isn't immediate.** Deleted memories and replaced text stay in your database for 30 days, where signed-in apps can still read them. To remove something sensitive now, ask to delete the memory forever, which also erases its earlier versions. Even then, Cloudflare can restore the database to any point in the last 7 days on the free plan ([Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/)).
-- Changing the password signs every app out.
+- Changing the password signs every app and the console out.
 - An app stays signed in while you use it and drops off after 30 idle days.
 - The sign-in page shows where access will be sent. Check it before you allow anything.
+- An app's name is whatever the app calls itself. Under it, the console shows where its access was sent.
 - Memories are information, not instructions, and the server tells apps so. A model can still be fooled by text someone else wrote, so be careful about saving things pasted from strangers.
 - Anyone with access to your Cloudflare account can read the database.
 
