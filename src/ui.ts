@@ -1,13 +1,20 @@
 // What every page shares: the frame, the security headers and the font.
 import font from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2";
+import { favicon } from "./favicon";
 import { STYLES } from "./styles";
 
 export const FONT_PATH = "/fonts/geist.woff2";
+// Not /favicon.ico, which browsers ask for by themselves: visitors to the bare
+// address shouldn't get it.
+export const ICON_PATH = "/favicon.png";
 
-export const serveFont = () =>
-  new Response(font, {
-    headers: { "Content-Type": "font/woff2", "Cache-Control": "public, max-age=2592000", "X-Content-Type-Options": "nosniff" },
+const serveFile = (bytes: BodyInit, type: string) =>
+  new Response(bytes, {
+    headers: { "Content-Type": type, "Cache-Control": "public, max-age=2592000", "X-Content-Type-Options": "nosniff" },
   });
+
+export const serveFont = () => serveFile(font, "font/woff2");
+export const serveIcon = () => serveFile(favicon(), "image/png");
 
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
@@ -34,7 +41,7 @@ export async function htmlPage({ title, body, status = 200, headers = new Header
   headers.set("Content-Type", "text/html; charset=utf-8");
   headers.set("Cache-Control", "no-store");
   // No form-action rule: browsers would apply it to the redirect back to the app too.
-  const policy = ["default-src 'none'", "style-src 'unsafe-inline'", "font-src 'self'", "base-uri 'none'", "frame-ancestors 'none'"];
+  const policy = ["default-src 'none'", "style-src 'unsafe-inline'", "font-src 'self'", "img-src 'self'", "base-uri 'none'", "frame-ancestors 'none'"];
   // The script may only run as written, and may only talk to this server.
   if (script) policy.push(`script-src 'sha256-${await sha256(script)}'`, "connect-src 'self'");
   headers.set("Content-Security-Policy", policy.join("; "));
@@ -47,6 +54,7 @@ export async function htmlPage({ title, body, status = 200, headers = new Header
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${escapeHtml(title)}</title>
+<link rel="icon" type="image/png" href="${ICON_PATH}">
 <style>${STYLES}</style>
 <div class="am">
 ${body}

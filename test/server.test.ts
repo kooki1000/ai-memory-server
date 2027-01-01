@@ -368,11 +368,22 @@ describe("transport", () => {
 
 describe("visitors", () => {
   it("only see a bare Not found", async () => {
-    for (const path of ["/", "/anything", "/authorize/anything", "/mcp-anything"]) {
+    for (const path of ["/", "/anything", "/authorize/anything", "/mcp-anything", "/favicon.ico"]) {
       const response = await call(path);
       expect(response.status).toBe(404);
       expect(await response.text()).toBe("Not found");
     }
+  });
+});
+
+describe("the icon", () => {
+  it("is linked from the pages, allowed by their policy and served as a PNG", async () => {
+    const page = await call("/authorize");
+    expect(page.headers.get("Content-Security-Policy")).toContain("img-src 'self'");
+
+    const icon = await call("/favicon.png");
+    expect([icon.status, icon.headers.get("Content-Type")]).toEqual([200, "image/png"]);
+    expect([...new Uint8Array(await icon.arrayBuffer()).slice(1, 4)]).toEqual([0x50, 0x4e, 0x47]);
   });
 });
 
