@@ -98,12 +98,13 @@ git clone <your copy's address>
 cd <its folder>
 git fetch https://github.com/kooki1000/ai-memory-server.git main
 git diff HEAD FETCH_HEAD -- wrangler.jsonc   # any new settings to copy over by hand
+git rm -rq . ':(exclude)wrangler.jsonc'      # so files removed here go too
 git checkout FETCH_HEAD -- . ':(exclude)wrangler.jsonc'
 git commit -m "Update"
 git push                                     # Cloudflare deploys it
 ```
 
-This replaces your copy's code but keeps its `wrangler.jsonc`, which holds your database IDs. If you've changed the code yourself, merge by hand instead.
+This replaces your copy's code but keeps its `wrangler.jsonc`, which holds your database IDs. Anything else you changed or added is lost, so merge by hand if you've worked on the code.
 
 If you deployed from the command line, run `git checkout wrangler.jsonc` (deploying writes your database IDs into it), pull the new code and run `npm run deploy` again.
 
