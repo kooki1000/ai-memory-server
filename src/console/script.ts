@@ -79,7 +79,9 @@ async function show(url, how, body) {
   const hadPanel = Boolean(document.querySelector(".has-panel"));
   const address = new URL(response.redirected || !body ? response.url : location.href);
   address.searchParams.delete("done");
-  const moved = address.pathname !== location.pathname;
+  // Opening a project only changes the address after the "?", but is a new page.
+  const moved = address.pathname !== location.pathname ||
+    address.searchParams.get("name") !== new URL(shown).searchParams.get("name");
 
   document.querySelector(".am").replaceWith(next.querySelector(".am"));
   document.title = next.title;

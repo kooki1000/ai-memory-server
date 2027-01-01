@@ -10,8 +10,9 @@ import { endSession, hasSession, startSession } from "../session";
 import { WRONG_PASSWORD, card, message, passwordField, tooMany } from "../ui";
 import { appsPage, changeApps } from "./apps";
 import { changeChecks, checksPage } from "./checks";
-import { APPS, CHECKS, MEMORIES } from "./frame";
+import { APPS, CHECKS, MEMORIES, PROJECTS } from "./frame";
 import { changeMemory, exportMemories, memoriesPage } from "./memories";
+import { changeProjects, projectsPage } from "./projects";
 import { seeOther } from "./respond";
 
 export const isConsolePath = (pathname: string) => pathname === "/console" || pathname.startsWith("/console/");
@@ -67,6 +68,7 @@ export async function adminConsole(request: Request, env: Env, oauth: OAuthHelpe
     const changed =
       (await changeApps(pathname, env, oauth, form)) ??
       (await changeMemory(pathname, env, form, url)) ??
+      (await changeProjects(pathname, env, form)) ??
       (await changeChecks(pathname, env, form));
     return changed ?? notFound();
   }
@@ -80,6 +82,7 @@ export async function adminConsole(request: Request, env: Env, oauth: OAuthHelpe
   if (pathname === "/console") return seeOther(MEMORIES);
   if (pathname === MEMORIES) return memoriesPage(url, env);
   if (pathname === `${MEMORIES}/export`) return exportMemories(env);
+  if (pathname === PROJECTS) return projectsPage(url, env);
   if (pathname === APPS) return appsPage(request, env, oauth);
   if (pathname === CHECKS) return checksPage(url, env);
   return notFound();

@@ -175,7 +175,7 @@ const DONE: Record<string, string> = {
 export async function appsPage(request: Request, env: Env, oauth: OAuthHelpers): Promise<Response> {
   const url = new URL(request.url);
   const shown = Math.min(Math.max(Math.trunc(Number(url.searchParams.get("show"))) || ACTIVITY_FIRST, ACTIVITY_FIRST), ACTIVITY_MOST);
-  const [apps, activity, { current }, pairs] = await Promise.all([
+  const [apps, activity, { current, projects }, pairs] = await Promise.all([
     listApps(env.DB, oauth),
     recentActivity(env.DB, shown + 1),
     countMemories(env.DB),
@@ -189,6 +189,7 @@ export async function appsPage(request: Request, env: Env, oauth: OAuthHelpers):
     title: "Connected apps",
     current: HOME,
     memories: current,
+    projects,
     pairs,
     content: `<div class="head"><div><h1>Connected apps</h1><p>Choose which apps can use your memory, and how much each one can do.</p></div></div>
 ${appsCard(apps)}
