@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { beforeEach, describe, expect, it } from "vitest";
-import { saveMemory } from "../src/memory";
+import { saveMemory, updateMemory } from "../src/memory";
 import { ORIGIN, call, freshDatabase } from "./app";
 import { TEST_PASSWORD } from "./password";
 
@@ -105,6 +105,13 @@ describe("the memories page", () => {
     expect(await stored(id)).toMatchObject({ about: "Garden", source: "Notebook App" });
   });
 
+  it("doesn't count line breaks as a change to the text", async () => {
+    const { id, updated_at } = await save("Six beds\r\nby the wall");
+    const content = "Six beds\r\nby the wall";
+    await post("/console/memories/update", { id, updated_at, content, type: "project", about: "" });
+    expect(await stored(id)).toMatchObject({ content, type: "project", source: "Notebook App" });
+  });
+
   it("doesn't overwrite a change made since the form was opened, and keeps what was typed", async () => {
     const { id } = await save("Six beds");
     const response = await post("/console/memories/update", {
@@ -118,6 +125,8 @@ describe("the memories page", () => {
     const html = await response.text();
     expect(html).toContain("changed while you were editing");
     expect(html).toContain("Eight beds</textarea>");
+    // The browser asks before this draft is left behind.
+    expect(html).toContain('action="/console/memories/update" data-unsaved>');
     expect((await stored(id))!.content).toBe("Six beds");
   });
 
@@ -159,6 +168,18 @@ describe("the memories page", () => {
     const [{ version }] = (await versionsOf(id)) as [{ version: number }];
     await post("/console/memories/restore", { id, version: String(version) });
     expect((await stored(id))!.content).toBe("Six beds");
+  });
+
+  it("pages through every earlier version", async () => {
+    const { id } = await save("Draft 0");
+    for (let i = 1; i <= 23; i++) await updateMemory(env.DB, id, { content: `Draft ${i}` });
+
+    const newest = await view(`/console/memories?id=${id}`);
+    expect(newest).not.toContain("<p>Draft 0</p>");
+    const older = /href="([^"]*before=\d+)"/.exec(newest)![1]!.replaceAll("&#38;", "&").replaceAll("&amp;", "&");
+    const rest = await view(older);
+    expect(rest).toContain("<p>Draft 0</p>");
+    expect(rest).toContain("Newest versions");
   });
 
   it("lists old facts until they are confirmed", async () => {

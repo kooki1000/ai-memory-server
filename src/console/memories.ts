@@ -200,7 +200,7 @@ function editForm(memory: Memory, view: View, draft: Draft | undefined): string 
   const types = MEMORY_TYPES.map(
     (value) => `<option value="${value}"${value === type ? " selected" : ""}>${TYPE_NAMES[value]}</option>`,
   );
-  return `<form class="edit" method="post" action="${HOME}/update">
+  return `<form class="edit" method="post" action="${HOME}/update"${problem ? " data-unsaved" : ""}>
   <input type="hidden" name="id" value="${escapeHtml(memory.id)}">
   <input type="hidden" name="updated_at" value="${escapeHtml(memory.updated_at)}">
   <input type="hidden" name="back" value="${escapeHtml(query(view))}">
@@ -217,12 +217,19 @@ ${escapeHtml(content)}</textarea>
   <p class="muted">The version you replace is kept for ${KEEP_DAYS} days.</p>
   <div class="acts">
     <button class="btn primary">Save changes</button>
-    <a class="btn" href="${address(view, { id: memory.id })}">Cancel</a>
+    <a class="btn" href="${address(view, { id: memory.id })}" data-discard>Cancel</a>
   </div>
 </form>`;
 }
 
-function reading(memory: Memory, view: View, versions: Version[]): string {
+/** One page of earlier versions. `before` is set when it isn't the newest page. */
+interface History {
+  versions: Version[];
+  more: boolean;
+  before?: number;
+}
+
+function reading(memory: Memory, view: View, { versions, more, before }: History): string {
   const id = { id: memory.id };
   const deleted = memory.deleted_at;
   let actions: string;
@@ -247,6 +254,11 @@ ${button("delete", "Delete", id, view, "btn danger")}`;
   ${button("restore", "Put this version back", { ...id, version: String(version.version) }, view, "btn quiet small")}
 </li>`;
   });
+  const oldest = versions.at(-1);
+  const pages = [
+    before ? `<a class="btn small" href="${address(view, id)}">Newest versions</a>` : "",
+    more && oldest ? `<a class="btn small" href="${address(view, { ...id, before: String(oldest.version) })}">Older versions</a>` : "",
+  ].join("");
   return `<p class="body">${escapeHtml(memory.content)}</p>
 <dl class="info">
   <dt>About</dt><dd>${escapeHtml(memory.about ?? "Nothing set")}</dd>
@@ -257,7 +269,7 @@ ${button("delete", "Delete", id, view, "btn danger")}`;
 ${memory.stale ? `<p class="callout">Not changed since ${dateTag(memory.updated_at)}. Is it still true?</p>` : ""}
 ${deleted ? `<p class="callout">Deleted on ${dateTag(deleted)}. It will be erased on ${erasedOn(deleted)}.</p>` : ""}
 <div class="acts">${actions}</div>
-${earlier.length > 0 ? `<div class="part"><h3>Earlier versions</h3><ol class="vers">${earlier.join("\n")}</ol></div>` : ""}`;
+${earlier.length > 0 ? `<div class="part"><h3>Earlier versions</h3><ol class="vers">${earlier.join("\n")}</ol>${pages ? `<div class="acts">${pages}</div>` : ""}</div>` : ""}`;
 }
 
 const panel = (memory: Memory, view: View, body: string) => `<aside class="card panel" aria-label="Selected memory">
@@ -297,6 +309,8 @@ interface Open {
   id: string;
   edit?: boolean;
   erase?: boolean;
+  /** Show the versions older than this one. */
+  before?: number;
   draft?: Draft;
   status?: number;
 }
@@ -320,7 +334,10 @@ async function render(url: URL, env: Env, view: View, open: Open, done?: string)
     open.id ? getMemory(db, open.id) : null,
   ]);
   const editing = Boolean(memory && !memory.deleted_at && open.edit);
-  const versions = memory && !editing ? (await memoryHistory(db, memory.id)).versions : [];
+  const history =
+    memory && !editing
+      ? { ...(await memoryHistory(db, memory.id, open.before)), before: open.before }
+      : { versions: [], more: false };
 
   const tabs = (
     [
@@ -348,7 +365,7 @@ async function render(url: URL, env: Env, view: View, open: Open, done?: string)
   const more = found.length > view.show;
   const content = `<div class="head top">
   <div><h1>Memories</h1><p>What your AI apps have saved, in one place.</p></div>
-  <a class="btn" href="${HOME}/export" download>${icon(DOWNLOAD, 16)} Export</a>
+  <a class="btn" href="${HOME}/export" data-download>${icon(DOWNLOAD, 16)} Export</a>
 </div>
 ${nudge}
 <div class="split">
@@ -357,7 +374,7 @@ ${nudge}
   ${filters(view, values.abouts, values.sources)}
   ${list(view, found.slice(0, view.show), more, memory?.id ?? "")}
 </section>
-${memory ? panel(memory, view, editing ? editForm(memory, view, open.draft) : reading(memory, view, versions)) : ""}
+${memory ? panel(memory, view, editing ? editForm(memory, view, open.draft) : reading(memory, view, history)) : ""}
 </div>`;
 
   const text = done && Object.hasOwn(DONE, done) ? DONE[done]! : "";
@@ -382,7 +399,13 @@ ${memory ? panel(memory, view, editing ? editForm(memory, view, open.draft) : re
 
 export function memoriesPage(url: URL, env: Env): Promise<Response> {
   const params = url.searchParams;
-  const open = { id: params.get("id") ?? "", edit: params.has("edit"), erase: params.has("erase") };
+  const before = Math.trunc(Number(params.get("before")));
+  const open = {
+    id: params.get("id") ?? "",
+    edit: params.has("edit"),
+    erase: params.has("erase"),
+    before: before > 0 ? before : undefined,
+  };
   return render(url, env, readView(params), open, params.get("done") ?? undefined);
 }
 
@@ -438,8 +461,9 @@ export async function changeMemory(pathname: string, env: Env, form: FormData, u
 
   const memory = await getMemory(db, id);
   if (!memory || memory.deleted_at) return back("gone");
-  // Browsers send line breaks as two characters.
-  const content = String(form.get("content") ?? "").replace(/\r\n/g, "\n").trim();
+  // Browsers send line breaks as two characters, and apps may have saved any kind.
+  const lines = (text: string) => text.replace(/\r\n?/g, "\n").trim();
+  const content = lines(String(form.get("content") ?? ""));
   const chosen = String(form.get("type") ?? "");
   const type = isType(chosen) ? chosen : memory.type;
   const about = String(form.get("about") ?? "").trim();
@@ -450,7 +474,7 @@ export async function changeMemory(pathname: string, env: Env, form: FormData, u
   if (!content || content.length > LONGEST || about.length > 200) {
     return again(`A memory needs 1 to ${LONGEST} characters, and a name up to 200.`, 400);
   }
-  const rewritten = content !== memory.content;
+  const rewritten = content !== lines(memory.content);
   if (!rewritten && type === memory.type && about === (memory.about ?? "")) {
     return seeOther(`${HOME}?${query(view, { id })}`);
   }

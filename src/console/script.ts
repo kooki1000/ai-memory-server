@@ -37,8 +37,22 @@ function say(text) {
   document.querySelector(".am").append(toast);
 }
 
+// Typing in the editor that hasn't been saved. The server marks a draft it sent back.
+function unsaved() {
+  const form = document.querySelector("form.edit");
+  if (!form) return false;
+  return form.dataset.unsaved !== undefined || [...form.elements].some((field) =>
+    field.tagName === "SELECT" ? [...field.options].some((option) => option.selected !== option.defaultSelected)
+      : field.type !== "hidden" && field.value !== field.defaultValue);
+}
+
+// Asks before anything takes the draft off the screen.
+let discarding = false;
+const mayLeave = () => !unsaved() || (discarding = confirm("Discard your unsaved changes?"));
+
 let latest = 0;
 let sending = false;
+let shown = location.href;
 
 // "push" adds to the browser's history, "replace" rewrites it and "keep" leaves it.
 async function show(url, how, body) {
@@ -70,6 +84,8 @@ async function show(url, how, body) {
   document.querySelector(".am").replaceWith(next.querySelector(".am"));
   document.title = next.title;
   if (how !== "keep" && address.href !== location.href) history[how + "State"](null, "", address);
+  shown = location.href;
+  discarding = false;
   enhance();
 
   const again = focused && document.getElementById(focused);
@@ -92,11 +108,14 @@ document.addEventListener("click", (event) => {
     return;
   }
   const link = event.target.closest("a[href]");
-  if (!link || link.hasAttribute("download") || event.button !== 0 ||
+  if (!link || link.hasAttribute("data-download") || event.button !== 0 ||
       event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const url = new URL(link.href);
   if (!inPlace(url)) return;
   event.preventDefault();
+  // Cancel says what it does, so it needs no question.
+  if (link.hasAttribute("data-discard")) discarding = true;
+  else if (!mayLeave()) return;
   show(url, "push");
 });
 
@@ -105,6 +124,7 @@ document.addEventListener("submit", (event) => {
   const url = new URL(form.action);
   if (!inPlace(url)) return;
   event.preventDefault();
+  if (!form.matches("form.edit") && !mayLeave()) return;
   const data = new URLSearchParams(new FormData(form, event.submitter));
   if (form.method === "post") return show(url, "replace", data);
   for (const [name, value] of [...data]) if (!value) data.delete(name);
@@ -124,10 +144,20 @@ document.addEventListener("input", (event) => {
 });
 
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") document.querySelector(".dialog a[href], .panel a.close")?.click();
+  // In the editor Escape is too easy to press by accident, and it ends some ways of typing.
+  if (event.key !== "Escape" || event.isComposing || event.target.closest("form.edit")) return;
+  document.querySelector(".dialog a[href], .panel a.close")?.click();
 });
 
-window.addEventListener("popstate", () => show(location.href, "keep"));
+window.addEventListener("popstate", () => {
+  if (mayLeave()) show(location.href, "keep");
+  else history.pushState(null, "", shown);
+});
+
+// Reloading, closing the tab and signing out.
+window.addEventListener("beforeunload", (event) => {
+  if (!discarding && unsaved()) event.preventDefault();
+});
 
 document.documentElement.classList.add("js");
 enhance();
