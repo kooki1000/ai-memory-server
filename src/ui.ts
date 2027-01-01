@@ -1,20 +1,20 @@
 // What every page shares: the frame, the security headers and the font.
 import font from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2";
-import favicon from "./favicon.png";
+import { favicon } from "./favicon";
 import { STYLES } from "./styles";
 
 export const FONT_PATH = "/fonts/geist.woff2";
-// A 16 by 16 pixel brain, saved at 192px so it stays sharp. Not /favicon.ico, which
-// browsers ask for by themselves: visitors to the bare address shouldn't get it.
+// Not /favicon.ico, which browsers ask for by themselves: visitors to the bare
+// address shouldn't get it.
 export const ICON_PATH = "/favicon.png";
 
-const serveFile = (bytes: ArrayBuffer, type: string) =>
+const serveFile = (bytes: BodyInit, type: string) =>
   new Response(bytes, {
     headers: { "Content-Type": type, "Cache-Control": "public, max-age=2592000", "X-Content-Type-Options": "nosniff" },
   });
 
 export const serveFont = () => serveFile(font, "font/woff2");
-export const serveIcon = () => serveFile(favicon, "image/png");
+export const serveIcon = () => serveFile(favicon(), "image/png");
 
 export const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
