@@ -43,7 +43,7 @@ function unsaved() {
   if (!form) return false;
   return form.dataset.unsaved !== undefined || [...form.elements].some((field) =>
     field.tagName === "SELECT" ? [...field.options].some((option) => option.selected !== option.defaultSelected)
-      : field.type !== "hidden" && field.value !== field.defaultValue);
+      : field.tagName !== "BUTTON" && field.type !== "hidden" && field.value !== field.defaultValue);
 }
 
 // Asks before anything takes the draft off the screen.
